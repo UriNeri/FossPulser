@@ -1,0 +1,30 @@
+[Script Info]
+Title: FossPulser feature walkthrough
+ScriptType: v4.00+
+PlayResX: 1440
+PlayResY: 1080
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Noto Sans,24,&H00FFFFFF,&H00FFFFFF,&H00130D0B,&H00130D0B,0,0,0,0,100,100,0,0,1,1,0,2,24,24,30,1
+Style: Credit,Noto Sans,16,&H00B8AC99,&H00B8AC99,&H00130D0B,&H00130D0B,0,0,0,0,100,100,0,0,1,0,0,2,24,24,5,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 1,0:00:00.00,0:01:24.50,Credit,,0,0,0,,Generated using E.U. Copernicus Marine Service Information | Credits and terms - docs/DATA_SOURCES.md
+Dialogue: 0,0:00:00.00,0:00:03.50,Caption,,0,0,0,,FossPulser | daily coastal observations\NSwitch chlorophyll / sea-surface temperature without changing the observation date.
+Dialogue: 0,0:00:03.50,0:00:07.50,Caption,,0,0,0,,Explore time: play, pause and scrub\NThe observation date always follows the displayed frame.
+Dialogue: 0,0:00:07.50,0:00:12.00,Caption,,0,0,0,,Switch layers; missing dates remain transparent\NNo neighboring date is substituted for missing SST or chlorophyll data.
+Dialogue: 0,0:00:12.00,0:00:16.50,Caption,,0,0,0,,Choose contextual layers\NToggle river styling, rain samples, wastewater and desalination pins.
+Dialogue: 0,0:00:16.50,0:00:24.50,Caption,,0,0,0,,Adaptive bloom boundaries\N2026-08-02 example: seeds 0.1 mg/m^3; faint-tail floor 0.02; local enhancement 10%.
+Dialogue: 0,0:00:24.50,0:00:28.50,Caption,,0,0,0,,Local movement vectors\NCyan supports a consistent pattern match; amber reveals ambiguous candidates.
+Dialogue: 0,0:00:28.50,0:00:33.50,Caption,,0,0,0,,Inspect movement, not just outlines\NToggle numerical km/day labels and jump to a moving cell for bearing and evidence.
+Dialogue: 0,0:00:33.50,0:00:37.00,Caption,,0,0,0,,Next-day scenarios\NOrange is supported; purple is uncertain. Both are experimental pattern extrapolations.
+Dialogue: 0,0:00:37.00,0:00:44.50,Caption,,0,0,0,,Choose a 1-3-day projection horizon\NNo currents, growth or decay model; arrow length is magnified for readability.
+Dialogue: 0,0:00:44.50,0:00:50.80,Caption,,0,0,0,,Draw your own watch zone\NDemo zone near Nile Delta (not an intake): manual threshold 0.42 mg/m^3, 3-day horizon.
+Dialogue: 0,0:00:50.80,0:00:57.50,Caption,,0,0,0,,Experimental arrival warning\NA supported local-pattern scenario reaches this demo zone within 1 day (2026-08-03).
+Dialogue: 0,0:00:57.50,0:01:03.50,Caption,,0,0,0,,Read the evidence behind the red warning\NThis is a user-defined demonstration threshold, not a biological or toxicity criterion.
+Dialogue: 0,0:01:03.50,0:01:13.50,Caption,,0,0,0,,Optional zones around Israeli facility pins\NFacility coordinates are not verified seawater intakes; UNKNOWN never means safe.
+Dialogue: 0,0:01:13.50,0:01:20.50,Caption,,0,0,0,,Scrub to another day: warnings are cleared, then recomputed\N2026-08-01 changes the demo zone from supported to POSSIBLE arrival.
+Dialogue: 0,0:01:20.50,0:01:24.50,Caption,,0,0,0,,Research visualization, not an operational safety forecast\NSources: Copernicus Marine, NOAA, GMRT, HydroRIVERS/HydroWASTE, Natural Earth, Open-Meteo.

@@ -5,8 +5,11 @@
 //! `cargo run` from this directory, or `pixi run app-run` from the repo root.
 
 mod assets;
+mod bloom;
+mod bloom_ui;
 mod map;
 mod model;
+mod watch;
 mod worker;
 
 use std::collections::HashMap;
@@ -104,6 +107,7 @@ struct State {
     worker_job: Option<worker::WorkerJob>,
     worker_events: Vec<WorkerEvent>,
     worker_message: String,
+    bloom: bloom::Bloom,
     fetch_request: FetchRequest,
     fetch_west: TextEdit,
     fetch_south: TextEdit,
@@ -232,6 +236,7 @@ fn init() -> State {
         } else {
             "No local data bundle. Fetch an area to begin.".into()
         },
+        bloom: bloom::Bloom::default(),
         fetch_west: TextEdit::new("29"),
         fetch_south: TextEdit::new("29.3"),
         fetch_east: TextEdit::new("36"),
@@ -280,6 +285,8 @@ fn init() -> State {
 }
 
 fn activate_bundle(s: &mut State, bundle: Bundle) {
+    s.bloom
+        .clear("Bundle changed. Identify patches for this bundle.");
     s.manifest = bundle.manifest;
     s.frames_dir = bundle.frames_dir;
     s.bundle_id = Some(bundle.id);
@@ -314,6 +321,9 @@ fn activate_bundle(s: &mut State, bundle: Bundle) {
     s.rivers = None;
     s.map_fit_pending = true;
     s.show_taxonomy = s.manifest.taxonomy_demo;
+    if !s.bloom.watch.zones.is_empty() {
+        s.bloom.auto_pending = Some(Instant::now());
+    }
     if s.cache.is_some() {
         setup_images(s);
     }
@@ -548,6 +558,9 @@ fn sst_index_for_day(s: &State, day_index: usize) -> Option<usize> {
 fn setup(s: &mut State, waker: Waker) {
     s.cache = Some(ImageCache::new(waker));
     setup_images(s);
+    if s.has_bundle && !s.bloom.watch.zones.is_empty() {
+        s.bloom.auto_pending = Some(Instant::now());
+    }
 }
 
 /// Keep only the frames near `center` decoded for whichever overlay is
@@ -593,7 +606,15 @@ fn ensure_overlay_window(s: &mut State, center: usize) {
 
 fn set_day(s: &mut State, index: usize) {
     let max = s.manifest.chlorophyll_frames.len().saturating_sub(1);
-    s.day_index = index.min(max);
+    let next = index.min(max);
+    if next != s.day_index {
+        s.bloom
+            .clear("Date changed. Identify patches for the displayed day.");
+        if !s.bloom.watch.zones.is_empty() {
+            s.bloom.auto_pending = Some(Instant::now());
+        }
+    }
+    s.day_index = next;
     ensure_overlay_window(s, s.day_index);
 }
 
@@ -608,8 +629,18 @@ fn set_day(s: &mut State, index: usize) {
 /// check would) starves the async image decode and the overlay never
 /// visibly updates.
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
-    let worker_changed = poll_worker(s);
-    if s.worker_job.is_some() {
+    let auto_started = !s.playing
+        && !s.bloom.watch.drawing
+        && s.has_bundle
+        && s.bloom
+            .auto_pending
+            .is_some_and(|at| at.elapsed() >= Duration::from_millis(350));
+    if auto_started {
+        start_bloom(s);
+    }
+    let bloom_changed = s.bloom.poll(s.cache.as_ref(), s.manifest.map_width);
+    let worker_changed = poll_worker(s) || bloom_changed || auto_started;
+    if s.worker_job.is_some() || s.bloom.running() || s.bloom.auto_pending.is_some() {
         tx.wake_after(Duration::from_millis(100));
     }
     let dt = (t - s.last_poll_t).max(0.0);
@@ -768,11 +799,7 @@ fn header(s: &State) -> El {
             .font(type_::LABEL)
             .color(c(ACCENT)),
         )
-        .child(
-            text("FossPulser")
-                .font(type_::TITLE)
-                .color(c(TEXT_PRIMARY)),
-        )
+        .child(text("FossPulser").font(type_::TITLE).color(c(TEXT_PRIMARY)))
         .child(
             text("Rivers and coastal chlorophyll, day by day")
                 .font(type_::BODY)
@@ -854,6 +881,9 @@ fn map_viewport(s: &State) -> El {
         if s.show_precipitation {
             layers = layers.child(precipitation_overlay(s));
         }
+        layers = layers
+            .child(bloom_ui::overlay(s, w, h))
+            .child(bloom_ui::zones_overlay(s, w, h));
 
         // City labels and facility pins ride the same pan/zoom transform so they
         // stay glued to the map underneath them.
@@ -917,19 +947,28 @@ fn map_viewport(s: &State) -> El {
                 reset_map(s);
             }
         })
-        .on_drag::<State>(|s, drag, _tx| match drag.phase {
-            Phase::Down => s.drag_pan_start = s.pan,
-            Phase::Move => {
-                s.pan = (s.drag_pan_start.0 + drag.dx, s.drag_pan_start.1 + drag.dy);
-                clamp_pan(s);
+        .on_drag::<State>(|s, drag, _tx| {
+            if s.bloom.watch.drawing {
+                bloom_ui::draw_zone(s, &drag);
+                return;
             }
-            Phase::Up => {}
+            match drag.phase {
+                Phase::Down => s.drag_pan_start = s.pan,
+                Phase::Move => {
+                    s.pan = (s.drag_pan_start.0 + drag.dx, s.drag_pan_start.1 + drag.dy);
+                    clamp_pan(s);
+                }
+                Phase::Up => {}
+            }
         })
         .on_wheel::<State>(|s, event: WheelEvent, _tx| {
-            zoom_at(s, event.dy * 0.0015, event.x, event.y);
+            if !s.bloom.watch.drawing {
+                zoom_at(s, event.dy * 0.0015, event.x, event.y);
+            }
             true
         })
         .child(layers)
+        .child(bloom_ui::badge(s))
         .child(help_overlay(s))
 }
 
@@ -1376,6 +1415,33 @@ fn facility_tooltip(facility: &FacilityPin, x: f32, y: f32) -> El {
     tooltip
 }
 
+fn start_bloom(s: &mut State) {
+    let Some(frame) = s.manifest.chlorophyll_frames.get(s.day_index) else {
+        s.bloom
+            .clear("Load a bundle with dated chlorophyll observations first.");
+        return;
+    };
+    let Some(worker) = s.worker_path.as_ref() else {
+        s.bloom
+            .clear("Python worker not found. Set FOSSPULSER_WORKER or run pixi install.");
+        return;
+    };
+    let Some(bundle) = s.frames_dir.parent() else {
+        s.bloom
+            .clear("Cannot locate the selected bundle's raw inputs.");
+        return;
+    };
+    s.bloom.start(worker, bundle, &frame.date);
+    s.playing = false;
+    s.play_accum_days = 0.0;
+    s.overlay_layer = OverlayLayer::Chlorophyll;
+    if s.world_mode {
+        s.world_mode = false;
+        reset_map(s);
+    }
+    ensure_overlay_window(s, s.day_index);
+}
+
 fn right_panel(s: &State) -> El {
     col()
         .key("color-legend-panel")
@@ -1389,6 +1455,7 @@ fn right_panel(s: &State) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .child(bloom_ui::panel(s))
         .child(text("COLOR SCALES").font(type_::LABEL).color(c(TEXT_MUTED)))
         .child(color_legend(s))
         .child(river_legend(s))
@@ -1656,14 +1723,8 @@ fn bordered_input(edit: &TextEdit, label: &str) -> El {
 }
 
 fn fetch_panel(s: &State) -> El {
-    let section_label = |title: &str| {
-        text(title)
-            .font(type_::LABEL)
-            .color(c(SECTION_MUTED))
-    };
-    let field_label = |title: &str| {
-        text(title).font(type_::LABEL).color(c(TEXT_MUTED))
-    };
+    let section_label = |title: &str| text(title).font(type_::LABEL).color(c(SECTION_MUTED));
+    let field_label = |title: &str| text(title).font(type_::LABEL).color(c(TEXT_MUTED));
     let mut panel = col()
         .w_full()
         .gap(10.0)

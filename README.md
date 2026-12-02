@@ -2,7 +2,7 @@
 
 An interactive research visualization for river networks, coastal satellite observations (chl + SST), precipitation point samples, wastewater facilities and desalination plants. It combines a native Rust/Rune desktop application with a Python acquisition and rendering pipeline.
 
-The application is designed for local, user-initiated data acquisition. **Third-party data, derived provider rasters, credentials, and tokens are not included in this repository or in source releases.** Public availability does not by itself grant permission to redistribute every dataset; review each provider’s terms before sharing any local output.  
+The application is designed for local, user-initiated data acquisition. **Raw third-party datasets, generated data bundles, credentials, and tokens are not included in this repository or in source releases.** The demo animations are intentionally published rendered examples, not input datasets. Public availability does not by itself grant permission to redistribute every dataset; review each provider's terms before sharing any local output.
 
 This app was built in large part using Large Language Models (LLMs) for research and development purposes.  
 
@@ -25,6 +25,26 @@ Note - this isn't an attack on any specific researcher or visualisation, just a 
 
 ![FossPulser Demo](demo.gif)
 
+The original walkthrough has been privacy-sanitized: its opening local-folder
+dialog was removed and the loaded-folder path is masked.
+
+### Bloom tracking and watch-zone walkthrough
+
+[Watch the captioned WebM](bloom-demo.webm) for playback/scrubbing, layer toggles,
+adaptive faint-tail boundaries, local motion vectors, uncertain projections,
+freehand watch zones, plant circles, and date-driven warning updates.
+
+![Bloom tracking and experimental watch-zone demo](bloom-demo.gif)
+
+The Nile Delta watch zone uses a manually chosen demonstration threshold, not
+a real intake or toxicity criterion. Projections and warning states are
+experimental, **not operational safety forecasts**.
+
+Generated using E.U. Copernicus Marine Service Information. Other displayed
+sources include NOAA CoastWatch, GMRT, HydroRIVERS/HydroWASTE, Natural Earth,
+and Open-Meteo/ERA5. See [source credits and provider terms](docs/DATA_SOURCES.md);
+the code's MIT license does not relicense third-party observations or imagery.
+
 
 ## Features
 
@@ -36,6 +56,7 @@ Note - this isn't an attack on any specific researcher or visualisation, just a 
 - Numeric WGS84 bounds and a “fetch displayed area” action.
 - Background downloads and rendering with per-source progress, warnings, cancellation, and partial-layer status.
 - Local prefetched bundles loaded by default when available.
+- Experimental offline bloom explorer: adaptive faint-tail outlines, local motion vectors, opt-in 1-3-day scenarios, and persistent watch zones.
 - Optional Copernicus Marine credentials supplied through the environment, the official user credential store, or session-only GUI fields.
 - Synthetic taxonomy demonstrations only for the Eastern Mediterranean research preset or an explicit user-supplied configuration.
 
@@ -68,6 +89,91 @@ pixi run app-run
 > fails to link on Linux. Building outside pixi (`cargo build`) works as usual.
 
 The app discovers the Pixi Python worker automatically. Set `FOSSPULSER_WORKER` to a Python executable if the worker is elsewhere. The Python environment must contain the dependencies declared in [`pixi.toml`](pixi.toml).
+
+## Experimental bloom explorer
+
+With the local Eastern Mediterranean bundle loaded, use **Bloom explorer** at the
+top of the right sidebar. The **Edges**, **Motion**, and **Zones** tabs expose
+independent controls. Press **Update analysis / warnings** after changing analysis
+settings; playback pauses while a cancellable background worker runs.
+
+**Edges:** strong seeds use the concentration threshold (default 0.5 mg/m^3).
+Adaptive edges grow through connected, locally enhanced cells down to a separate
+tail floor (default 0.02 mg/m^3 and 10% enhancement over a weighted local
+log-concentration background). **Faint-tail preset** uses 0.1 / 0.02 / 10%.
+This captures the weak offshore tail on **2026-08-02** without lowering the strong
+seed threshold across the whole sea. Lower enhancement can include more background;
+disable adaptive edges to recover absolute-threshold detection.
+Select a numbered map marker or a patch in the sidebar for its statistics.
+Patch numbers are local to that analysis, not persistent identities across dates.
+Boundaries, cell vectors, and projections can be hidden independently.
+
+Analysis uses the primary `raw/chlorophyll.nc` product on its native
+regular grid and the bundle's land mask; it does not analyze display colors,
+supplementary NOAA coverage, rivers, or lakes. A patch must contain at least nine
+source cells. The default 0.5 mg/m^3 threshold is an exploratory setting, not a
+biological bloom definition. Finite-value coverage describes only the native
+marine footprint, not cloud-free observations: the provider may already have
+interpolated its product. This analysis adds no spatial or temporal filling.
+
+**Motion:** blooms are partitioned into approximately 8 km cells (adjustable
+4-30 km), each matched independently using up to four trailing calendar days.
+Cyan arrows require at least two consecutive, consistent daily matches with
+adequate correlation and a distinct correlation peak. Amber arrows, hidden until
+**Low-confidence scenarios** is enabled, retain weak, tied, one-pair, or inconsistent
+candidates. They are exploratory alternatives, not reliable predictions or
+calibrated probabilities. Flat patterns, missing support, and search-limit matches
+remain unknown (gray crosses). Stationary matches are dots, not fabricated arrows.
+Arrow lengths are magnified and capped for readability; enable speed labels
+(km/day), hover/click a cell, or use **Find next moving cell** for numerical
+speed, north-referenced bearing, supporting dates, and quality details.
+Motion spread plus a grid floor is **not** a calibrated confidence interval.
+The speed search limit is 25 km/day.
+
+The **Example: 2026-08-02** button appears when that date exists and selects the
+faint-tail preset and 8 km cells. In the bundled data it exposes both nonzero
+supported and ambiguous movement, unlike earlier whole-patch-only matching.
+**Experimental +N day layer** enables an optional 1-3-day projection for the
+selected patch: orange/dashed for supported cell scenarios and purple for
+alternative scenarios when enabled. Trajectories stop at land, missing data, or
+map boundaries, including barriers between source and destination.
+This is straight-line chlorophyll-pattern extrapolation, not measured currents
+or a validated forecast. It does not model growth, decay, species, or toxicity.
+Synthetic translation recovery is not evidence of real forecast skill;
+the earlier five-date whole-patch check showed no improvement over persistence.
+
+**Zones:** enter a name, user-defined intensity threshold in mg/m^3, and a 1-3-day
+watch horizon, then **Draw a red zone** and drag a simple loop on the map.
+Panning/zooming is disabled while drawing; release to validate and save, or cancel
+from the tab. Select a saved zone to apply new settings or remove it individually.
+Alternatively add adjustable 1-50 km circles at Israeli desalination facility
+pins. These are **not verified seawater intake coordinates**.
+
+Zones are geographic and persist across restarts in
+`$XDG_CONFIG_HOME/fosspulser/bloom-zones.json` (otherwise
+`~/.config/fosspulser/bloom-zones.json`). An unreadable/invalid file is reported
+and never silently overwritten. Zone edits rerun analysis. Date/bundle changes
+clear stale results immediately and recheck saved zones after playback/scrubbing
+pauses. Invalid settings or failed analysis leave warnings **unknown**, never safe.
+The zone's warning horizon is independent of the displayed projection horizon.
+
+- **OBSERVED (red):** the configured intensity is already present in the zone.
+- **WARNING (red):** a supported local pattern scenario enters within the horizon.
+- **POSSIBLE (amber):** only an ambiguous/alternative scenario enters.
+- **UNKNOWN:** missing coverage, untracked abnormal cells, or an out-of-footprint zone.
+- **NO_HIT:** no modeled arrival; explicitly **not an all-clear**.
+
+Warnings evaluate passage along the whole trajectory, not just its endpoint,
+carrying source intensity unchanged. Arrival is rounded to whole days. A map
+badge remains visible when the sidebar is scrolled. Watch thresholds are manual
+exploratory settings, not biological abnormality criteria. This is **not an
+operational safety, toxicity, or desalination-intake alarm system**.
+
+Analysis is offline and leaves source bundles unchanged. Cached results and
+overlays are stored in `$XDG_CACHE_HOME/fosspulser/bloom`, or
+`~/.cache/fosspulser/bloom` when unset, keyed by input paths, file sizes/mtimes,
+date, all analysis/watch settings, and algorithm version. Deleting that cache forces recomputation;
+it contains locally derived provider data and must not be included in releases.
 
 ## Local data and prefetched bundles
 
