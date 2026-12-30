@@ -54,6 +54,8 @@ mod tests {
             rivers_layer: None,
             chlorophyll_frames: vec![],
             sst_frames: vec![],
+            turbidity_frames: vec![],
+            river_flow_frames: vec![],
             precipitation: None,
             places: vec![],
             facilities: vec![],

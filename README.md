@@ -247,13 +247,7 @@ pixi run python -m pipeline fetch --preset eastern-mediterranean \
 
 Each chlorophyll frame then carries `observed_fraction`, `gap_filled_pixels` and a hatched `gap_fill_path` overlay in the manifest. These are `null` on dates without L3 data, which means unknown, not fully observed. The optional `turbidity` source adds `turbidity_frames`: daily cloud-masked red reflectance Rrs(670), a sediment proxy, drawn tan to cream where water is turbid and left transparent where clouds hid the sea. Near river mouths, satellite chlorophyll can partly be sediment, so comparing the two layers helps tell a plume from a bloom.
 
-For daily river flow instead of the static HydroRIVERS average, add the optional `river_flow` source. It uses GloFAS v4 (Copernicus) through the [riverpulse](https://github.com/sofia2027/riverpulse) package, which is not in the Pixi environment yet:
-
-```bash
-pixi run pip install riverpulse
-```
-
-It needs a free Early Warning Data Store token with the CEMS-FLOODS licence accepted (see [`docs/DATA_SOURCES.md`](docs/DATA_SOURCES.md)). Each day then gets a river frame (`river_flow_frames` in the manifest) drawn in the rivers layer's style but coloured by that day's modelled flow. GloFAS is a model, not gauge measurements, and Copernicus queues requests, so a year can take from minutes to hours to arrive.
+For daily river flow instead of the static HydroRIVERS average, add the optional `river_flow` source. It uses GloFAS v4 (Copernicus) through the [riverpulse](https://github.com/sofia2027/riverpulse) package, which `pixi install` includes. It needs a free Early Warning Data Store token with the CEMS-FLOODS licence accepted (see [`docs/DATA_SOURCES.md`](docs/DATA_SOURCES.md)). Each day then gets a river frame (`river_flow_frames` in the manifest) drawn in the rivers layer's style but coloured by that day's modelled flow. GloFAS is a model, not gauge measurements, and Copernicus queues requests, so a year can take from minutes to hours to arrive.
 
 ## Storm-response analysis
 
