@@ -241,11 +241,11 @@ To also mark where the Mediterranean gap-free chlorophyll was interpolated by th
 
 ```bash
 pixi run python -m pipeline fetch --preset eastern-mediterranean \
-  --sources bathymetry,boundaries,rivers,facilities,chlorophyll,chlorophyll_l3,sst,precipitation \
+  --sources bathymetry,boundaries,rivers,facilities,chlorophyll,chlorophyll_l3,turbidity,sst,precipitation \
   --data-root /absolute/path/to/local/fosspulser-data
 ```
 
-Each chlorophyll frame then carries `observed_fraction`, `gap_filled_pixels` and a hatched `gap_fill_path` overlay in the manifest. These are `null` on dates without L3 data, which means unknown, not fully observed.
+Each chlorophyll frame then carries `observed_fraction`, `gap_filled_pixels` and a hatched `gap_fill_path` overlay in the manifest. These are `null` on dates without L3 data, which means unknown, not fully observed. The optional `turbidity` source adds `turbidity_frames`: daily cloud-masked red reflectance Rrs(670), a sediment proxy, drawn tan to cream where water is turbid and left transparent where clouds hid the sea. Near river mouths, satellite chlorophyll can partly be sediment, so comparing the two layers helps tell a plume from a bloom.
 
 The worker protocol is newline-delimited JSON. It accepts a request envelope on standard input and emits progress events on standard output. Credentials must be supplied in that input envelope, never as command-line arguments.
 

@@ -21,6 +21,10 @@ CHL_NRT = "cmems_obs-oc_med_bgc-plankton_nrt_l4-gapfree-multi-1km_P1D"
 # Cloud-masked (not gap-filled) daily L3 chlorophyll: an empty cell means no satellite view that day.
 CHL_L3_MY = "cmems_obs-oc_med_bgc-plankton_my_l3-multi-1km_P1D"
 CHL_L3_NRT = "cmems_obs-oc_med_bgc-plankton_nrt_l3-multi-1km_P1D"
+# Turbidity proxy: cloud-masked red remote-sensing reflectance at 670 nm, which rises with suspended sediment.
+TURB_MY = "cmems_obs-oc_med_bgc-reflectance_my_l3-multi-1km_P1D"
+TURB_NRT = "cmems_obs-oc_med_bgc-reflectance_nrt_l3-multi-1km_P1D"
+TURB_VARIABLE = "RRS670"
 SST_REP = "cmems_SST_MED_SST_L4_REP_OBSERVATIONS_010_021"
 SST_NRT = "SST_MED_SST_L4_NRT_OBSERVATIONS_010_004_a_V2"
 
@@ -85,6 +89,9 @@ def _copernicus_field(context: JobContext, *, source: str, variable: str,
         if source.startswith("chlorophyll"):
             field = field.rename("chlor_a").expand_dims("altitude", axis=1)
             field.attrs["units"] = "mg m-3"
+        elif source == "turbidity":
+            field = field.rename("rrs670")
+            field.attrs["units"] = "sr-1"
         else:
             field = field.rename("sst_kelvin")
             field.attrs["units"] = "kelvin"
@@ -184,6 +191,14 @@ def fetch_chlorophyll_l3(context: JobContext) -> None:
                       reprocessed=CHL_L3_MY, nrt=CHL_L3_NRT,
                       output=context.paths.raw / "chlorophyll_l3.nc",
                       fallback_note="no gap-fill marking for this bundle")
+
+
+def fetch_turbidity(context: JobContext) -> None:
+    """Optional turbidity proxy (red reflectance, L3). Cloudy cells stay empty; nothing is filled."""
+    _copernicus_field(context, source="turbidity", variable=TURB_VARIABLE,
+                      reprocessed=TURB_MY, nrt=TURB_NRT,
+                      output=context.paths.raw / "turbidity.nc",
+                      fallback_note="no turbidity layer for this bundle")
 
 
 def fetch_sst(context: JobContext) -> None:
