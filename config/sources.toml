@@ -32,7 +32,7 @@ coverage = "global"
 [copernicus_chlorophyll]
 name = "Copernicus Marine Mediterranean daily gap-free chlorophyll"
 url = "https://marine.copernicus.eu/"
-product_url = "https://data.marine.copernicus.eu/product/OCEANCOLOUR_MED_BGC_L4_MY_009_142"
+product_url = "https://data.marine.copernicus.eu/product/OCEANCOLOUR_MED_BGC_L4_MY_009_144"
 license_url = "https://marine.copernicus.eu/user-corner/service-commitments-and-licence"
 auth = "copernicus"
 coverage = "Mediterranean"
