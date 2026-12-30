@@ -22,6 +22,16 @@ license_url = "https://www.hydrosheds.org/page/license"
 auth = "none"
 coverage = "continental archives"
 
+[glofas]
+name = "GloFAS v4 historical river discharge (Copernicus Emergency Management Service), via riverpulse"
+url = "https://ewds.climate.copernicus.eu/datasets/cems-glofas-historical"
+product_url = "https://ewds.climate.copernicus.eu/datasets/cems-glofas-historical"
+license_url = "https://ewds.climate.copernicus.eu/datasets/cems-glofas-historical?tab=download#manage-licences"
+auth = "ewds"
+coverage = "global, 1979 onwards, ~0.05 degree daily"
+optional = true
+client = "riverpulse (https://github.com/sofia2027/riverpulse, MIT)"
+
 [hydrowaste]
 name = "HydroWASTE v1.0"
 url = "https://doi.org/10.5194/essd-14-559-2022"

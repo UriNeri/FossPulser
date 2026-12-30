@@ -19,11 +19,13 @@ def run_request(request, *, root: Path | None = None, credentials: dict | None =
     from pipeline.jobs import JobCancelled, discard_staging, publish_bundle
     from pipeline.sources.facilities import fetch_facilities
     from pipeline.sources.precipitation import fetch_precipitation
+    from pipeline.sources.river_flow import fetch_river_flow
     from pipeline.sources.rivers import fetch_rivers
     from pipeline.sources.satellite import fetch_chlorophyll, fetch_chlorophyll_l3, fetch_sst, fetch_turbidity
     from pipeline.sources.terrain import fetch_boundaries, fetch_terrain
     fetchers = {
         "bathymetry": fetch_terrain, "boundaries": fetch_boundaries, "rivers": fetch_rivers,
+        "river_flow": fetch_river_flow,
         "facilities": fetch_facilities, "chlorophyll": fetch_chlorophyll,
         "chlorophyll_l3": fetch_chlorophyll_l3, "turbidity": fetch_turbidity, "sst": fetch_sst,
         "precipitation": fetch_precipitation,
