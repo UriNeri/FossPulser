@@ -51,6 +51,10 @@ def build_bundle(context: JobContext) -> None:
         if stage == "rivers-layer" and not (context.paths.curated / "rivers.geojson").exists():
             context.status("rivers-layer", "unavailable", "no river input")
             continue
+        if stage in {"chlorophyll-layer", "sst-layer", "turbidity-layer"} and not (
+                context.paths.curated / "basemap_fields.npz").exists():
+            context.status(stage, "unavailable", "needs the basemap, which needs the terrain (bathymetry) download")
+            continue
         if stage == "chlorophyll-layer" and not (context.paths.raw / "chlorophyll.nc").exists():
             context.status("chlorophyll-layer", "unavailable", "no chlorophyll input")
             continue

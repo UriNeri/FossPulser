@@ -16,6 +16,24 @@ NATURAL_EARTH = {
     "places": "https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_populated_places.zip",
     "lakes": "https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_lakes.zip",
 }
+# Natural Earth's own CDN serves the same archives; some networks reach only one of the two hosts.
+NATURAL_EARTH_MIRRORS = {
+    "countries": "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_admin_0_countries.zip",
+    "places": "https://naciscdn.org/naturalearth/10m/cultural/ne_10m_populated_places.zip",
+    "lakes": "https://naciscdn.org/naturalearth/10m/physical/ne_10m_lakes.zip",
+}
+
+
+def download_first(context: JobContext, urls: list[str], destination: Path, *, source: str) -> Path:
+    """Try each URL in turn; raise the last error only if every host fails."""
+    last: Exception | None = None
+    for url in urls:
+        try:
+            return download(context, url, destination, source=source)
+        except Exception as error:   # timeouts, TLS and HTTP errors alike: try the next host
+            last = error
+            context.report("download", source, f"{url.split('/')[2]} failed ({type(error).__name__}); trying next host")
+    raise last if last else RuntimeError("no URL to download")
 
 
 def fetch_terrain(context: JobContext) -> None:
@@ -70,7 +88,7 @@ def fetch_boundaries(context: JobContext) -> None:
     for name, url in NATURAL_EARTH.items():
         archive = context.paths.root / "cache" / "natural-earth" / f"{name}.zip"
         directory = context.paths.raw / f"ne_{name}"
-        download(context, url, archive, source="boundaries")
+        download_first(context, [url, NATURAL_EARTH_MIRRORS[name]], archive, source="boundaries")
         if not directory.exists():
             safe_extract(archive, directory)
         extracted[name] = _find_shapefile(directory)
