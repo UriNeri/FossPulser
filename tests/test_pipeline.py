@@ -84,3 +84,84 @@ def test_worker_envelope_does_not_require_credentials(tmp_path):
     envelope = {"request": request.to_dict(), "data_root": str(tmp_path), "build": False}
     assert "credentials" not in envelope
     assert "password" not in json.dumps(envelope)
+
+
+def test_natural_earth_falls_back_to_the_mirror(tmp_path, monkeypatch):
+    from pipeline.sources import terrain
+
+    tried = []
+
+    def fake_download(context, url, destination, *, source, **kwargs):
+        tried.append(url.split("/")[2])
+        if "s3.amazonaws.com" in url:
+            raise TimeoutError("read timed out")
+        destination.write_bytes(b"zip")
+        return destination
+
+    class Context:
+        def report(self, *args, **kwargs):
+            pass
+
+    monkeypatch.setattr(terrain, "download", fake_download)
+    out = terrain.download_first(Context(), [terrain.NATURAL_EARTH["lakes"], terrain.NATURAL_EARTH_MIRRORS["lakes"]],
+                                 tmp_path / "lakes.zip", source="boundaries")
+    assert out.read_bytes() == b"zip"
+    assert tried == ["naturalearth.s3.amazonaws.com", "naciscdn.org"]
+    assert set(terrain.NATURAL_EARTH) == set(terrain.NATURAL_EARTH_MIRRORS)
+
+
+def test_natural_earth_reports_the_last_error_when_all_hosts_fail(tmp_path, monkeypatch):
+    from pipeline.sources import terrain
+
+    def failing(context, url, destination, *, source, **kwargs):
+        raise ConnectionError(url)
+
+    class Context:
+        def report(self, *args, **kwargs):
+            pass
+
+    monkeypatch.setattr(terrain, "download", failing)
+    with pytest.raises(ConnectionError, match="naciscdn"):
+        terrain.download_first(Context(), [terrain.NATURAL_EARTH["lakes"], terrain.NATURAL_EARTH_MIRRORS["lakes"]],
+                               tmp_path / "lakes.zip", source="boundaries")
+
+
+def test_layers_needing_the_basemap_are_skipped_with_a_reason(tmp_path, monkeypatch):
+    from pipeline import build
+
+    ran = []
+    monkeypatch.setattr(build, "_run_stage", lambda module: ran.append(module))
+
+    class Paths:
+        raw = tmp_path / "raw"
+        curated = tmp_path / "curated"
+        directory = tmp_path
+        frames = tmp_path / "frames"
+        manifest = tmp_path / "frames" / "manifest.json"
+
+    for folder in (Paths.raw, Paths.curated, Paths.frames):
+        folder.mkdir()
+    for name in ("chlorophyll.nc", "sst.nc", "turbidity.nc"):
+        (Paths.raw / name).write_bytes(b"x")
+
+    class Context:
+        request = Request(Bbox(0, 0, 1, 1), dt.date(2024, 1, 1), dt.date(2024, 1, 2), sources=("chlorophyll", "turbidity"))
+        paths = Paths
+        statuses = {}
+
+        def check_cancelled(self):
+            pass
+
+        def status(self, source, status, message, **metadata):
+            self.statuses[source] = (status, message)
+
+        def report(self, *args, **kwargs):
+            pass
+
+    context = Context()
+    with pytest.raises(Exception):
+        build.build_bundle(context)          # the manifest stage still needs real inputs
+    for stage in ("chlorophyll-layer", "sst-layer", "turbidity-layer"):
+        assert context.statuses[stage][0] == "unavailable"
+        assert "basemap" in context.statuses[stage][1]
+    assert not {"build_chlorophyll_layers", "build_sst_layers", "build_turbidity_layers"} & set(ran)
