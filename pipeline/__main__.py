@@ -12,24 +12,24 @@ from pathlib import Path
 
 
 def request_from_args(args) -> Request:
-    from pipeline.config import Bbox, Request, default_request
+    from pipeline.config import Bbox, Request, default_request, preset_request
+    sources = tuple(args.sources.split(",")) if args.sources else default_request().sources
+    end_date = dt.date.fromisoformat(args.end_date) if args.end_date else None
+    # A preset supplies bounds, name and its own default start date; --start-date still overrides it.
+    start_date = dt.date.fromisoformat(args.start_date) if args.start_date else None
     if args.preset:
-        base = default_request()
-        bbox = base.bbox
-        name = base.name
-        preset = base.preset
-    else:
-        bbox = Bbox(args.west, args.south, args.east, args.north)
-        name = args.name
-        preset = None
+        # fetch passes a preset name; inspect's --preset flag means the default preset
+        from pipeline.presets import DEFAULT_PRESET
+        name = args.preset if isinstance(args.preset, str) else DEFAULT_PRESET
+        return preset_request(name, start_date=start_date, end_date=end_date, width=args.width, sources=sources)
     return Request(
-        bbox=bbox,
-        start_date=dt.date.fromisoformat(args.start_date),
-        end_date=dt.date.fromisoformat(args.end_date) if args.end_date else None,
-        name=name,
+        bbox=Bbox(args.west, args.south, args.east, args.north),
+        start_date=start_date or dt.date(2022, 1, 1),
+        end_date=end_date,
+        name=args.name,
         width=args.width,
-        sources=tuple(args.sources.split(",")) if args.sources else default_request().sources,
-        preset=preset,
+        sources=sources,
+        preset=None,
     )
 
 
@@ -37,13 +37,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="fosspulser-pipeline", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     fetch = sub.add_parser("fetch", help="fetch and build a local bundle")
-    fetch.add_argument("--preset", choices=["eastern-mediterranean"])
+    from pipeline.presets import cli_names
+    fetch.add_argument("--preset", choices=cli_names(), help="named area from config/regions.toml")
     fetch.add_argument("--west", type=float, default=29.0)
     fetch.add_argument("--south", type=float, default=29.3)
     fetch.add_argument("--east", type=float, default=36.0)
     fetch.add_argument("--north", type=float, default=33.4)
     fetch.add_argument("--name", default="custom-area")
-    fetch.add_argument("--start-date", default="2022-01-01")
+    fetch.add_argument("--start-date", help="default: the preset's start date, or 2022-01-01")
     fetch.add_argument("--end-date")
     fetch.add_argument("--width", type=int, default=1200)
     fetch.add_argument("--sources", help="comma-separated source names")

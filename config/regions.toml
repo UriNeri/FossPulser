@@ -1,3 +1,11 @@
+# Named presets, loaded by pipeline/presets.py.
+# Project-authored metadata only. Never add credentials, tokens or downloaded data to this file.
+#
+# Keys: name, west, south, east, north (WGS84 degrees), start_date,
+# featured_rivers (river labels), taxonomy_demo (synthetic taxonomy demo, research preset only),
+# israel_annotations (Israel land mask, extra Israeli place labels, desalination plant metadata).
+# Use the table name with hyphens on the CLI: --preset eastern-mediterranean
+
 [eastern_mediterranean]
 name = "Eastern Mediterranean research preset"
 west = 29.0
@@ -7,3 +15,17 @@ north = 33.4
 start_date = "2022-01-01"
 featured_rivers = ["Yarkon", "Sorek"]
 taxonomy_demo = true
+israel_annotations = true
+
+# Israel coast with control coasts: east Nile delta and Sinai to the south-west, Lebanon to the north.
+# Copernicus Mediterranean ocean-colour products stop at 36.5 E and 30 N, so the Gulf of Aqaba is not included.
+[israel_coast]
+name = "Israel coast (Nile delta to Lebanon)"
+west = 31.0
+south = 30.5
+east = 36.0
+north = 34.7
+start_date = "2018-01-01"
+featured_rivers = ["Yarkon", "Sorek", "Kishon"]
+taxonomy_demo = false
+israel_annotations = true

@@ -33,7 +33,8 @@ def fetch_facilities(context: JobContext) -> None:
         raise
     bbox = context.request.bbox
     features = []
-    if context.request.preset == "eastern_mediterranean":
+    from pipeline.presets import israel_annotations
+    if israel_annotations(context.request.preset):
         # Project-owned, approximate research annotations; these are not
         # presented as provider observations and are not used for other areas.
         from pipeline.facilities import FACILITIES as CURATED_DESALINATION

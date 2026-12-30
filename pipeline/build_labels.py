@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 
 from pipeline.config import DATA_CURATED, FACILITIES_GEOJSON, PLACES_GEOJSON, active_request
+from pipeline.presets import israel_annotations
 from pipeline.projection import DEFAULT as proj
 
 LABELS_JSON = DATA_CURATED / "labels.json"
@@ -40,7 +41,7 @@ def main() -> None:
         x, y = proj.lonlat_to_px(lon, lat)
         place_labels.append({"name": name, "x": x, "y": y, "pop_max": props.get("pop_max", 0)})
         seen.add(name)
-    for extra in EXTRA_PLACES if active_request().preset == "eastern_mediterranean" else ():
+    for extra in EXTRA_PLACES if israel_annotations(active_request().preset) else ():
         if extra["name"] in seen:
             continue
         x, y = proj.lonlat_to_px(extra["lon"], extra["lat"])
