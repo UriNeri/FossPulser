@@ -48,6 +48,9 @@ const FRAME_CACHE_CAP: usize = 48;
 enum OverlayLayer {
     Chlorophyll,
     Sst,
+    /// Optional turbidity proxy (cloud-masked red reflectance); only offered
+    /// when the bundle has `turbidity_frames`.
+    Turbidity,
 }
 
 /// Decoded-image LRU cache for one daily raster series (chlorophyll or
@@ -126,6 +129,16 @@ struct State {
     rivers: Option<Image>,
     chl_cache: FrameCache,
     sst_cache: FrameCache,
+    /// Optional layers from the bundle (see `Manifest`): turbidity frames,
+    /// per-day gap-fill hatching over chlorophyll, and daily river flow.
+    turb_cache: FrameCache,
+    gap_cache: FrameCache,
+    flow_cache: FrameCache,
+    turb_by_date: HashMap<String, usize>,
+    flow_by_date: HashMap<String, usize>,
+    /// One entry per chlorophyll frame; `path` is empty where that day has
+    /// no gap-fill overlay, so the index lines up with `day_index`.
+    gap_frames: Vec<RasterFrame>,
     /// Maps an SST frame's date to its index: chlorophyll and SST are
     /// fetched independently (each anchored to "today" when its own
     /// fetch_*.py ran), so their date ranges can be offset by a day or two
@@ -144,6 +157,10 @@ struct State {
     color_intensity: f32,
     overlay_layer: OverlayLayer,
     show_rivers: bool,
+    /// Hatch the chlorophyll cells that were gap-filled (no same-day view).
+    show_gapfill: bool,
+    /// Draw daily GloFAS river flow instead of the static long-term average.
+    show_daily_flow: bool,
     show_precipitation: bool,
     show_desalination: bool,
     show_wwtp: bool,
@@ -169,6 +186,35 @@ struct State {
     last_poll_t: f64,
 }
 
+fn frames_by_date(frames: &[RasterFrame]) -> HashMap<String, usize> {
+    frames
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.date.clone(), i))
+        .collect()
+}
+
+/// Gap-fill overlays as their own frame list, aligned with the chlorophyll
+/// frames (empty path where a day has none).
+fn gap_fill_frames(manifest: &Manifest) -> Vec<RasterFrame> {
+    manifest
+        .chlorophyll_frames
+        .iter()
+        .map(|f| RasterFrame {
+            path: f.gap_fill_path.clone().unwrap_or_default(),
+            ..f.clone()
+        })
+        .collect()
+}
+
+fn has_gap_fill(s: &State) -> bool {
+    s.gap_frames.iter().any(|f| !f.path.is_empty())
+}
+
+fn has_daily_flow(s: &State) -> bool {
+    !s.manifest.river_flow_frames.is_empty()
+}
+
 fn empty_manifest() -> Manifest {
     Manifest {
         schema_version: 2,
@@ -186,6 +232,8 @@ fn empty_manifest() -> Manifest {
         rivers_layer: None,
         chlorophyll_frames: Vec::new(),
         sst_frames: Vec::new(),
+        turbidity_frames: Vec::new(),
+        river_flow_frames: Vec::new(),
         precipitation: None,
         places: Vec::new(),
         facilities: Vec::new(),
@@ -219,6 +267,9 @@ fn init() -> State {
                 .collect()
         })
         .unwrap_or_default();
+    let turb_by_date = frames_by_date(&manifest.turbidity_frames);
+    let flow_by_date = frames_by_date(&manifest.river_flow_frames);
+    let gap_frames = gap_fill_frames(&manifest);
     let request = FetchRequest::default();
     let taxonomy_demo = manifest.taxonomy_demo;
     State {
@@ -254,6 +305,12 @@ fn init() -> State {
         rivers: None,
         chl_cache: FrameCache::default(),
         sst_cache: FrameCache::default(),
+        turb_cache: FrameCache::default(),
+        gap_cache: FrameCache::default(),
+        flow_cache: FrameCache::default(),
+        turb_by_date,
+        flow_by_date,
+        gap_frames,
         sst_by_date,
         precip_by_date,
         day_index,
@@ -264,6 +321,8 @@ fn init() -> State {
         color_intensity: 1.0,
         overlay_layer: OverlayLayer::Chlorophyll,
         show_rivers: true,
+        show_gapfill: true,
+        show_daily_flow: true,
         show_precipitation: true,
         show_desalination: true,
         show_wwtp: true,
@@ -314,6 +373,15 @@ fn activate_bundle(s: &mut State, bundle: Bundle) {
         .unwrap_or_default();
     s.chl_cache = FrameCache::default();
     s.sst_cache = FrameCache::default();
+    s.turb_by_date = frames_by_date(&s.manifest.turbidity_frames);
+    s.flow_by_date = frames_by_date(&s.manifest.river_flow_frames);
+    s.gap_frames = gap_fill_frames(&s.manifest);
+    s.turb_cache = FrameCache::default();
+    s.gap_cache = FrameCache::default();
+    s.flow_cache = FrameCache::default();
+    if s.overlay_layer == OverlayLayer::Turbidity && s.manifest.turbidity_frames.is_empty() {
+        s.overlay_layer = OverlayLayer::Chlorophyll;
+    }
     s.global_context = None;
     s.bathymetry = None;
     s.lake_outlines = None;
@@ -431,6 +499,9 @@ fn stage_description(stage: &str) -> &str {
     match stage {
         "chlorophyll" => "Chlorophyll observations",
         "sst" => "Sea-surface temperature",
+        "chlorophyll_l3" => "Cloud-masked chlorophyll (gap-fill marking)",
+        "turbidity" => "Turbidity proxy (red reflectance)",
+        "river_flow" => "Daily river flow (GloFAS, can queue for hours)",
         "precipitation" => "Rainfall (Open-Meteo)",
         "rivers" => "River network (HydroRIVERS)",
         "terrain" | "bathymetry" => "Terrain / bathymetry (GMRT)",
@@ -443,6 +514,8 @@ fn stage_description(stage: &str) -> &str {
         "rivers-layer" => "River layer rendering",
         "chlorophyll-layer" => "Chlorophyll layer rendering",
         "sst-layer" => "SST layer rendering",
+        "turbidity-layer" => "Turbidity layer rendering",
+        "river-flow-layer" => "Daily river flow rendering",
         "precipitation-layer" => "Rain layer rendering",
         "labels" => "Labels and pins",
         "manifest" => "Assembling manifest",
@@ -555,6 +628,37 @@ fn sst_index_for_day(s: &State, day_index: usize) -> Option<usize> {
     s.sst_by_date.get(date).copied()
 }
 
+/// Turbidity frame showing the current chlorophyll day's date, if any.
+fn turb_index_for_day(s: &State, day_index: usize) -> Option<usize> {
+    let date = &s.manifest.chlorophyll_frames.get(day_index)?.date;
+    s.turb_by_date.get(date).copied()
+}
+
+/// Daily river-flow frame for the current chlorophyll day's date, if any.
+fn flow_index_for_day(s: &State, day_index: usize) -> Option<usize> {
+    let date = &s.manifest.chlorophyll_frames.get(day_index)?.date;
+    s.flow_by_date.get(date).copied()
+}
+
+/// Decode window around `center` for one date-matched frame series.
+fn touch_window(
+    target: &mut FrameCache,
+    cache: &ImageCache,
+    frames: &[RasterFrame],
+    frames_dir: &Path,
+    map_width: f32,
+    center: usize,
+) {
+    let lo = center.saturating_sub(FRAME_WINDOW);
+    let hi = (center + FRAME_WINDOW).min(frames.len().saturating_sub(1));
+    for i in std::iter::once(center).chain(lo..=hi) {
+        if frames.get(i).is_some_and(|f| !f.path.is_empty()) {
+            target.touch(cache, frames, frames_dir, map_width, i);
+        }
+    }
+    target.evict_lru(FRAME_CACHE_CAP);
+}
+
 fn setup(s: &mut State, waker: Waker) {
     s.cache = Some(ImageCache::new(waker));
     setup_images(s);
@@ -599,6 +703,40 @@ fn ensure_overlay_window(s: &mut State, center: usize) {
                 }
                 s.sst_cache.evict_lru(FRAME_CACHE_CAP);
             }
+        }
+        OverlayLayer::Turbidity => {
+            if let Some(turb_center) = turb_index_for_day(s, center) {
+                touch_window(
+                    &mut s.turb_cache,
+                    &cache,
+                    &s.manifest.turbidity_frames,
+                    &s.frames_dir,
+                    map_width,
+                    turb_center,
+                );
+            }
+        }
+    }
+    if s.overlay_layer == OverlayLayer::Chlorophyll && s.show_gapfill {
+        touch_window(
+            &mut s.gap_cache,
+            &cache,
+            &s.gap_frames,
+            &s.frames_dir,
+            map_width,
+            center,
+        );
+    }
+    if s.show_rivers && s.show_daily_flow {
+        if let Some(flow_center) = flow_index_for_day(s, center) {
+            touch_window(
+                &mut s.flow_cache,
+                &cache,
+                &s.manifest.river_flow_frames,
+                &s.frames_dir,
+                map_width,
+                flow_center,
+            );
         }
     }
     s.cache = Some(cache);
@@ -841,6 +979,9 @@ fn map_viewport(s: &State) -> El {
             OverlayLayer::Sst => {
                 sst_index_for_day(s, s.day_index).and_then(|i| s.sst_cache.ready(i))
             }
+            OverlayLayer::Turbidity => {
+                turb_index_for_day(s, s.day_index).and_then(|i| s.turb_cache.ready(i))
+            }
         };
         if let Some(img) = overlay_img {
             layers = layers.child(
@@ -850,6 +991,16 @@ fn map_viewport(s: &State) -> El {
                     .opacity(s.color_intensity)
                     .pixels_fit(img.pixels(), SurfaceFit::Fill),
             );
+        }
+        if s.overlay_layer == OverlayLayer::Chlorophyll && s.show_gapfill {
+            if let Some(img) = s.gap_cache.ready(s.day_index) {
+                layers = layers.child(
+                    el().absolute(0.0, 0.0)
+                        .w(w)
+                        .h(h)
+                        .pixels_fit(img.pixels(), SurfaceFit::Fill),
+                );
+            }
         }
         if let Some(bathymetry) = &s.bathymetry {
             layers = layers.child(
@@ -867,7 +1018,19 @@ fn map_viewport(s: &State) -> El {
                     .pixels_fit(lake_outlines.pixels(), SurfaceFit::Fill),
             );
         }
-        if s.show_rivers {
+        // Daily GloFAS flow replaces the static layer when the bundle has it;
+        // a day without a flow frame falls back to the long-term average.
+        let daily_flow = (s.show_rivers && s.show_daily_flow)
+            .then(|| flow_index_for_day(s, s.day_index).and_then(|i| s.flow_cache.ready(i)))
+            .flatten();
+        if let Some(flow) = daily_flow {
+            layers = layers.child(
+                el().absolute(0.0, 0.0)
+                    .w(w)
+                    .h(h)
+                    .pixels_fit(flow.pixels(), SurfaceFit::Fill),
+            );
+        } else if s.show_rivers {
             if let Some(rivers) = &s.rivers {
                 layers = layers.child(
                     el().absolute(0.0, 0.0)
@@ -1206,6 +1369,56 @@ fn color_legend(s: &State) -> El {
                         .font(type_::LABEL)
                         .color(c(TEXT_MUTED)),
                 )
+                .child(gap_fill_note(s, frame))
+        }
+        OverlayLayer::Turbidity => {
+            let frame =
+                turb_index_for_day(s, s.day_index).and_then(|i| s.manifest.turbidity_frames.get(i));
+            let date = s
+                .manifest
+                .chlorophyll_frames
+                .get(s.day_index)
+                .map(|f| f.date.clone())
+                .unwrap_or_default();
+            let seen = match frame.and_then(|f| f.observed_fraction) {
+                Some(share) => format!("{date} · sea seen {:.0}%", share * 100.0),
+                None => format!("{date} · no turbidity observation"),
+            };
+            col()
+                .padding(12.0)
+                .gap(6.0)
+                .w_full()
+                .radius(10.0)
+                .fill(c(PANEL_BG))
+                .border(1.0, c(PANEL_BORDER))
+                .child(text("TURBIDITY (PROXY)").font(type_::LABEL).color(c(TEXT_MUTED)))
+                .child(row().w_full().h(10.0).radius(5.0).linear_gradient(
+                    std::f32::consts::FRAC_PI_2,
+                    &[
+                        (0.0, c("#1f1236")),
+                        (0.35, c("#603e2c")),
+                        (0.65, c("#c4883e")),
+                        (1.0, c("#fce6aa")),
+                    ][..],
+                ))
+                .child(
+                    row()
+                        .w_full()
+                        .child(text("clear").font(type_::LABEL).color(c(TEXT_MUTED)))
+                        .child(el().grow(1.0))
+                        .child(text("very turbid").font(type_::LABEL).color(c(TEXT_MUTED))),
+                )
+                .child(text(seen).font(type_::BODY).color(c(TEXT_PRIMARY)))
+                .child(
+                    text("Red reflectance Rrs(670), Copernicus L3: a sediment proxy, not a calibrated turbidity")
+                        .font(type_::LABEL)
+                        .color(c(TEXT_MUTED)),
+                )
+                .child(
+                    text("Cloudy cells stay transparent; nothing is filled in")
+                        .font(type_::LABEL)
+                        .color(c(TEXT_MUTED)),
+                )
         }
         OverlayLayer::Sst => {
             let frame =
@@ -1250,10 +1463,30 @@ fn color_legend(s: &State) -> El {
     }
 }
 
+/// The chlorophyll legend's line about provider gap-filling for this day.
+fn gap_fill_note(s: &State, frame: Option<&RasterFrame>) -> El {
+    if !has_gap_fill(s) {
+        return el();
+    }
+    let line = match frame.and_then(|f| f.observed_fraction) {
+        Some(share) if s.show_gapfill => format!(
+            "Hatched: gap-filled by the provider, no satellite view that day ({:.0}% seen)",
+            share * 100.0
+        ),
+        Some(share) => format!(
+            "{:.0}% of this day's sea was seen by satellite",
+            share * 100.0
+        ),
+        None => "Gap-filling unknown for this day (no L3 data)".to_string(),
+    };
+    text(line).font(type_::LABEL).color(c(TEXT_MUTED))
+}
+
 fn river_legend(s: &State) -> El {
     if !s.show_rivers {
         return el();
     }
+    let daily = s.show_daily_flow && flow_index_for_day(s, s.day_index).is_some();
     col()
         .padding(12.0)
         .gap(6.0)
@@ -1263,9 +1496,13 @@ fn river_legend(s: &State) -> El {
         .border(1.0, c(PANEL_BORDER))
         .child(text("RIVER FLOW").font(type_::LABEL).color(c(TEXT_MUTED)))
         .child(
-            text("Long-term average discharge · m³/s")
-                .font(type_::LABEL)
-                .color(c(TEXT_PRIMARY)),
+            text(if daily {
+                "Daily modelled discharge · m³/s"
+            } else {
+                "Long-term average discharge · m³/s"
+            })
+            .font(type_::LABEL)
+            .color(c(TEXT_PRIMARY)),
         )
         .child(row().w_full().h(10.0).radius(5.0).linear_gradient(
             std::f32::consts::FRAC_PI_2,
@@ -1290,9 +1527,13 @@ fn river_legend(s: &State) -> El {
                 .child(text("1,000+").font(type_::LABEL).color(c(TEXT_MUTED))),
         )
         .child(
-            text("Logarithmic scale · static HydroRIVERS data")
-                .font(type_::LABEL)
-                .color(c(TEXT_MUTED)),
+            text(if daily {
+                "Logarithmic scale · GloFAS v4 model reanalysis, not gauge data"
+            } else {
+                "Logarithmic scale · static HydroRIVERS data"
+            })
+            .font(type_::LABEL)
+            .color(c(TEXT_MUTED)),
         )
 }
 
@@ -1300,26 +1541,53 @@ fn river_legend(s: &State) -> El {
 /// temperature, re-priming the decode window for whichever just became
 /// active.
 fn overlay_layer_toggle(s: &State) -> El {
-    let is_sst = s.overlay_layer == OverlayLayer::Sst;
+    let (fill, label) = match s.overlay_layer {
+        OverlayLayer::Chlorophyll => ("#198c78", "Chlorophyll"),
+        OverlayLayer::Sst => ("#e6aa3c", "Sea Surface Temp"),
+        OverlayLayer::Turbidity => ("#c4883e", "Turbidity"),
+    };
     el().key("overlay-layer-toggle")
         .padding(8.0)
         .radius(8.0)
-        .fill(c(if is_sst { "#e6aa3c" } else { "#198c78" }))
+        .fill(c(fill))
         .on_press(|s: &mut State| {
-            s.overlay_layer = match s.overlay_layer {
-                OverlayLayer::Chlorophyll => OverlayLayer::Sst,
-                OverlayLayer::Sst => OverlayLayer::Chlorophyll,
-            };
+            s.overlay_layer =
+                next_overlay(s.overlay_layer, !s.manifest.turbidity_frames.is_empty());
             ensure_overlay_window(s, s.day_index);
         })
-        .child(
-            text(if is_sst {
-                "Sea Surface Temp"
-            } else {
-                "Chlorophyll"
-            })
-            .color(c(TEXT_PRIMARY)),
-        )
+        .child(text(label).color(c(TEXT_PRIMARY)))
+}
+
+/// Chlorophyll -> SST -> turbidity (only when the bundle has it) -> chlorophyll.
+fn next_overlay(current: OverlayLayer, has_turbidity: bool) -> OverlayLayer {
+    match current {
+        OverlayLayer::Chlorophyll => OverlayLayer::Sst,
+        OverlayLayer::Sst if has_turbidity => OverlayLayer::Turbidity,
+        OverlayLayer::Sst | OverlayLayer::Turbidity => OverlayLayer::Chlorophyll,
+    }
+}
+
+/// A toolbar on/off button shown only when the bundle has the layer.
+fn optional_toggle(
+    key: &'static str,
+    label: &'static str,
+    available: bool,
+    on: bool,
+    color: &'static str,
+    toggle: fn(&mut State),
+) -> El {
+    if !available {
+        return el();
+    }
+    el().key(key)
+        .padding(8.0)
+        .radius(8.0)
+        .fill(c(if on { color } else { "#2a2c3a" }))
+        .on_press(move |s: &mut State| {
+            toggle(s);
+            ensure_overlay_window(s, s.day_index);
+        })
+        .child(text(label).color(c(TEXT_PRIMARY)))
 }
 
 fn format_count(value: f64) -> String {
@@ -1722,6 +1990,35 @@ fn bordered_input(edit: &TextEdit, label: &str) -> El {
         .radius(8.0)
 }
 
+/// Adds `name` to the next fetch's sources, or removes it if present.
+fn toggle_source(request: &mut FetchRequest, name: &str) {
+    if let Some(at) = request.sources.iter().position(|source| source == name) {
+        request.sources.remove(at);
+    } else {
+        request.sources.push(name.to_owned());
+    }
+}
+
+/// An on/off row for one optional source in the fetch panel.
+fn source_toggle(s: &State, name: &'static str, label: &'static str, note: &'static str) -> El {
+    let on = s.fetch_request.sources.iter().any(|source| source == name);
+    row()
+        .key(name)
+        .w_full()
+        .gap(8.0)
+        .padding(8.0)
+        .radius(8.0)
+        .fill(c(if on { "#1d3b36" } else { BTN_BG }))
+        .on_press(move |s: &mut State| toggle_source(&mut s.fetch_request, name))
+        .child(text(if on { "On" } else { "Off" }).color(c(if on { ACCENT } else { TEXT_MUTED })))
+        .child(
+            col()
+                .gap(2.0)
+                .child(text(label).color(c(TEXT_PRIMARY)))
+                .child(text(note).font(type_::LABEL).color(c(TEXT_MUTED))),
+        )
+}
+
 fn fetch_panel(s: &State) -> El {
     let section_label = |title: &str| text(title).font(type_::LABEL).color(c(SECTION_MUTED));
     let field_label = |title: &str| text(title).font(type_::LABEL).color(c(TEXT_MUTED));
@@ -1827,6 +2124,29 @@ fn fetch_panel(s: &State) -> El {
                                 .on_edit(|s: &mut State| &mut s.fetch_end),
                         ),
                 ),
+        )
+        .child(section_label("OPTIONAL LAYERS"))
+        .child(
+            col()
+                .gap(6.0)
+                .child(source_toggle(
+                    s,
+                    "chlorophyll_l3",
+                    "Mark gap-filled chlorophyll",
+                    "Cloud-masked L3; Copernicus account",
+                ))
+                .child(source_toggle(
+                    s,
+                    "turbidity",
+                    "Turbidity proxy",
+                    "Red reflectance L3; Copernicus account",
+                ))
+                .child(source_toggle(
+                    s,
+                    "river_flow",
+                    "Daily river flow",
+                    "GloFAS; EWDS token in ~/.cdsapirc; may queue for hours",
+                )),
         )
         .child(section_label("CREDENTIALS (SESSION ONLY)"))
         .child(
@@ -2083,6 +2403,22 @@ fn control_bar(s: &State) -> El {
                         .child(text("Rain").color(c(TEXT_PRIMARY))),
                 )
                 .child(overlay_layer_toggle(s))
+                .child(optional_toggle(
+                    "gapfill-toggle",
+                    "Gap-filled",
+                    has_gap_fill(s) && s.overlay_layer == OverlayLayer::Chlorophyll,
+                    s.show_gapfill,
+                    "#7a8aa0",
+                    |s| s.show_gapfill = !s.show_gapfill,
+                ))
+                .child(optional_toggle(
+                    "daily-flow-toggle",
+                    "Daily flow",
+                    has_daily_flow(s) && s.show_rivers,
+                    s.show_daily_flow,
+                    "#2864f0",
+                    |s| s.show_daily_flow = !s.show_daily_flow,
+                ))
                 .child(
                     el().key("desal-toggle")
                         .padding(8.0)
@@ -2433,4 +2769,53 @@ fn main() {
         poll: Some(poll),
         ..AppSpec::new("FossPulser", (1440.0, 980.0), init, view)
     });
+}
+
+#[cfg(test)]
+mod optional_layer_tests {
+    use super::*;
+
+    #[test]
+    fn optional_sources_toggle_on_and_off() {
+        let mut request = FetchRequest::default();
+        assert!(!request.sources.iter().any(|x| x == "river_flow"));
+        toggle_source(&mut request, "river_flow");
+        assert!(request.sources.iter().any(|x| x == "river_flow"));
+        toggle_source(&mut request, "river_flow");
+        assert!(!request.sources.iter().any(|x| x == "river_flow"));
+        assert_eq!(request.sources, FetchRequest::default().sources);
+    }
+
+    #[test]
+    fn turbidity_is_in_the_cycle_only_when_present() {
+        assert!(next_overlay(OverlayLayer::Sst, false) == OverlayLayer::Chlorophyll);
+        assert!(next_overlay(OverlayLayer::Sst, true) == OverlayLayer::Turbidity);
+        assert!(next_overlay(OverlayLayer::Turbidity, true) == OverlayLayer::Chlorophyll);
+        assert!(next_overlay(OverlayLayer::Chlorophyll, true) == OverlayLayer::Sst);
+    }
+
+    #[test]
+    fn gap_fill_frames_line_up_with_chlorophyll_days() {
+        let mut manifest = empty_manifest();
+        let frame = |date: &str, gap: Option<&str>| RasterFrame {
+            index: 0,
+            date: date.into(),
+            mean: None,
+            noaa_date: None,
+            min: None,
+            max: None,
+            path: format!("chl/{date}.png"),
+            gap_fill_path: gap.map(str::to_owned),
+            observed_fraction: None,
+        };
+        manifest.chlorophyll_frames = vec![
+            frame("2024-01-01", Some("chl_gapfill/gap_000.png")),
+            frame("2024-01-02", None),
+        ];
+        let gaps = gap_fill_frames(&manifest);
+        assert_eq!(gaps.len(), 2);
+        assert_eq!(gaps[0].path, "chl_gapfill/gap_000.png");
+        assert!(gaps[1].path.is_empty());
+        assert_eq!(gaps[1].date, "2024-01-02");
+    }
 }

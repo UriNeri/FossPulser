@@ -14,6 +14,13 @@ pub struct RasterFrame {
     #[allow(dead_code)]
     pub max: Option<f64>,
     pub path: String,
+    /// Hatched overlay of cells the provider gap-filled that day (chlorophyll
+    /// frames with the optional `chlorophyll_l3` source); absent otherwise.
+    #[serde(default)]
+    pub gap_fill_path: Option<String>,
+    /// Share of the sea seen by the satellite that day; `None` means unknown.
+    #[serde(default)]
+    pub observed_fraction: Option<f64>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -83,6 +90,12 @@ pub struct Manifest {
     pub chlorophyll_frames: Vec<RasterFrame>,
     #[serde(default)]
     pub sst_frames: Vec<RasterFrame>,
+    /// Optional `turbidity` source: daily cloud-masked red reflectance.
+    #[serde(default)]
+    pub turbidity_frames: Vec<RasterFrame>,
+    /// Optional `river_flow` source: one river-network frame per day (GloFAS).
+    #[serde(default)]
+    pub river_flow_frames: Vec<RasterFrame>,
     #[serde(default)]
     pub precipitation: Option<PrecipData>,
     #[serde(default)]
@@ -167,4 +180,52 @@ pub struct WorkerEvent {
     #[allow(dead_code)]
     pub warning: Option<String>,
     pub manifest: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: &str = r#""map_width": 100, "map_height": 50, "map_bbox": [0, 0, 1, 1],
+        "global_context": "g.png", "global_bbox": [-180, -90, 180, 90],
+        "global_width": 1440, "global_height": 720, "basemap": "b.png""#;
+
+    #[test]
+    fn older_manifests_still_load_without_optional_layers() {
+        let manifest: Manifest = serde_json::from_str(&format!(
+            r#"{{{BASE}, "chlorophyll_frames": [
+                {{"index": 0, "date": "2024-01-01", "mean": 0.2, "min": 0.1, "max": 1.0, "path": "chl/chl_000.png"}}]}}"#
+        ))
+        .unwrap();
+        assert!(manifest.turbidity_frames.is_empty());
+        assert!(manifest.river_flow_frames.is_empty());
+        assert!(manifest.chlorophyll_frames[0].gap_fill_path.is_none());
+    }
+
+    #[test]
+    fn optional_layers_are_read() {
+        let manifest: Manifest = serde_json::from_str(&format!(
+            r#"{{{BASE},
+            "chlorophyll_frames": [{{"index": 0, "date": "2024-01-01", "mean": 0.2, "min": 0.1, "max": 1.0,
+                "path": "chl/chl_000.png", "gap_fill_path": "chl_gapfill/gap_000.png", "observed_fraction": 0.4}}],
+            "turbidity_frames": [{{"index": 0, "date": "2024-01-01", "mean": 0.001, "min": 0.0002, "max": 0.01,
+                "path": "turb/turb_000.png", "observed_fraction": null}}],
+            "river_flow_frames": [{{"index": 0, "date": "2024-01-01", "path": "river_flow/flow_0000.png",
+                "outlet_flow_m3s": 12.5, "max_reach_flow_m3s": 8.0}}],
+            "river_flow_match": {{"summary": "3 reaches matched"}}}}"#
+        ))
+        .unwrap();
+        let chl = &manifest.chlorophyll_frames[0];
+        assert_eq!(
+            chl.gap_fill_path.as_deref(),
+            Some("chl_gapfill/gap_000.png")
+        );
+        assert_eq!(chl.observed_fraction, Some(0.4));
+        assert_eq!(manifest.turbidity_frames[0].observed_fraction, None);
+        assert_eq!(manifest.river_flow_frames[0].mean, None);
+        assert_eq!(
+            manifest.river_flow_frames[0].path,
+            "river_flow/flow_0000.png"
+        );
+    }
 }
