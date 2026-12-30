@@ -8,6 +8,8 @@ SOURCES = {
     "bathymetry": {"label": "Terrain / bathymetry", "auth": "none", "coverage": "global"},
     "boundaries": {"label": "Countries, places, and lakes", "auth": "none", "coverage": "global"},
     "rivers": {"label": "River network", "auth": "none", "coverage": "continental archives"},
+    "river_flow": {"label": "Daily river flow (GloFAS v4 via riverpulse)", "auth": "Copernicus EWDS",
+                   "coverage": "global, 1979 onwards", "default": False},
     "facilities": {"label": "Wastewater facilities", "auth": "none", "coverage": "global"},
     "chlorophyll": {"label": "Chlorophyll-a", "auth": "optional Copernicus", "coverage": "NOAA global + Copernicus Mediterranean"},
     "chlorophyll_l3": {"label": "Cloud-masked chlorophyll (marks gap-filled cells)", "auth": "Copernicus",

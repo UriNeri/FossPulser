@@ -14,6 +14,7 @@ STAGES = (
     ("basemap", "build_basemap"),
     ("bathymetry-layer", "build_bathymetry_layer"),
     ("rivers-layer", "build_rivers_layer"),
+    ("river-flow-layer", "build_river_flow_layer"),
     ("chlorophyll-layer", "build_chlorophyll_layers"),
     ("sst-layer", "build_sst_layers"),
     ("turbidity-layer", "build_turbidity_layers"),
@@ -51,6 +52,11 @@ def build_bundle(context: JobContext) -> None:
             continue
         if stage == "chlorophyll-layer" and not (context.paths.raw / "chlorophyll.nc").exists():
             context.status("chlorophyll-layer", "unavailable", "no chlorophyll input")
+            continue
+        if stage == "river-flow-layer" and not (
+                any(context.paths.raw.glob("glofas_*.nc")) and (context.paths.curated / "rivers.geojson").exists()):
+            if "river_flow" in context.request.sources:
+                context.status("river-flow-layer", "unavailable", "needs GloFAS input and the river network")
             continue
         if stage == "turbidity-layer" and not (context.paths.raw / "turbidity.nc").exists():
             if "turbidity" in context.request.sources:

@@ -68,7 +68,8 @@ def fetch_rivers(context: JobContext) -> None:
                 "type": "Feature",
                 "properties": {"hyriv_id": river_id, "dis_av_cms": properties.get("DIS_AV_CMS"),
                                "ord_flow": properties.get("ORD_FLOW"), "ord_stra": properties.get("ORD_STRA"),
-                               "length_km": properties.get("LENGTH_KM"), "source_region": code},
+                               "length_km": properties.get("LENGTH_KM"), "upland_skm": properties.get("UPLAND_SKM"),
+                               "next_down": properties.get("NEXT_DOWN"), "source_region": code},
                 "geometry": shape.__geo_interface__,
             })
             kept += 1
