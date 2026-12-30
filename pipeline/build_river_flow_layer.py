@@ -9,8 +9,9 @@ day's modelled discharge instead of the HydroRIVERS long-term average.
 GloFAS is a model reanalysis, not gauge data; see pipeline/sources/river_flow.py.
 
 Writes ``frames/river_flow/flow_NNN.png`` and ``frames/river_flow_stats.json``
-(per day: date, path, total flow reaching the sea, largest reach flow), plus the
-matching summary in ``frames/river_flow_match.json``.
+(per day: date, path, total flow reaching the sea, largest reach flow), the
+matching summary in ``frames/river_flow_match.json``, and the daily flow at each
+outlet reach in ``curated/river_flow_outlets.npz`` (used by pipeline.storm_response).
 
 Run: `pixi run python pipeline/build_river_flow_layer.py`
 """
@@ -22,7 +23,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from pipeline.build_rivers_layer import style_for
-from pipeline.config import DATA_FRAMES, DATA_RAW, MAP_HEIGHT, MAP_WIDTH, RIVERS_GEOJSON
+from pipeline.config import DATA_CURATED, DATA_FRAMES, DATA_RAW, MAP_HEIGHT, MAP_WIDTH, RIVERS_GEOJSON
 from pipeline.projection import DEFAULT as proj
 
 STATS_JSON = DATA_FRAMES / "river_flow_stats.json"
@@ -84,6 +85,22 @@ def _pixel_lines(geometry: dict) -> list:
     return out
 
 
+OUTLETS_NPZ = DATA_CURATED / "river_flow_outlets.npz"
+
+
+def save_outlets(features, reaches, flow, dates, to_sea) -> None:
+    """Daily flow at each outlet reach (NEXT_DOWN == 0), for pipeline.storm_response. HydroRIVERS lines run downstream."""
+    index = np.flatnonzero(to_sea)
+    ends = []
+    for i in index:
+        geometry = features[i]["geometry"]
+        line = geometry["coordinates"][-1] if geometry["type"] == "MultiLineString" else geometry["coordinates"]
+        ends.append(line[-1])
+    ends = np.asarray(ends, float).reshape(-1, 2)
+    np.savez_compressed(OUTLETS_NPZ, dates=np.asarray(dates), flow=flow[:, index].T.astype(np.float32),
+                        lon=ends[:, 0], lat=ends[:, 1], upland=reaches["UPLAND_SKM"].to_numpy()[index])
+
+
 def main() -> None:
     from riverpulse.prepare import match_cells, series_from_cells
     features = json.loads(RIVERS_GEOJSON.read_text())["features"]
@@ -101,6 +118,7 @@ def main() -> None:
     MATCH_JSON.write_text(json.dumps({"summary": report.summary(), "n_reaches": report.n_reaches,
                                       "n_rescaled": report.n_rescaled, "n_dead": report.n_dead}, indent=2))
     to_sea = np.asarray([not down for down in reaches["NEXT_DOWN"].fillna(0)], bool)
+    save_outlets(features, reaches, flow, dates, to_sea)
     pixel_lines = [_pixel_lines(f["geometry"]) for f in features]
     order = reaches["ORD_FLOW"].to_numpy()
     (DATA_FRAMES / "river_flow").mkdir(parents=True, exist_ok=True)

@@ -255,6 +255,16 @@ pixi run pip install riverpulse
 
 It needs a free Early Warning Data Store token with the CEMS-FLOODS licence accepted (see [`docs/DATA_SOURCES.md`](docs/DATA_SOURCES.md)). Each day then gets a river frame (`river_flow_frames` in the manifest) drawn in the rivers layer's style but coloured by that day's modelled flow. GloFAS is a model, not gauge measurements, and Copernicus queues requests, so a year can take from minutes to hours to arrive.
 
+## Storm-response analysis
+
+With daily river flow and chlorophyll in a bundle, an offline analysis asks whether sea cells near river mouths change more after high-flow events than an offshore reference strip. It reruns the same composite on cloud-masked chlorophyll and on the turbidity proxy when the bundle has them: the first tells whether the signal survives without the provider's gap filling, the second whether it may be sediment rather than algae.
+
+```bash
+pixi run python -m pipeline.storm_response --bundle /path/to/fosspulser-data/bundles/<id> --out storm_response.json
+```
+
+The result lists the river mouths used, the number of storms, the mean change over days 0-8 (log10, with a 95% interval over storms), the share of storms with a rise, and a p-value against a null that shifts all flood dates together. It is an association, not proof of cause, and it does not modify the bundle. The method is described at the top of [`pipeline/storm_response.py`](pipeline/storm_response.py).
+
 The worker protocol is newline-delimited JSON. It accepts a request envelope on standard input and emits progress events on standard output. Credentials must be supplied in that input envelope, never as command-line arguments.
 
 ## Credentials
