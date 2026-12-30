@@ -60,6 +60,17 @@ def reaches_frame(features: list[dict]):
     return frame
 
 
+def inside_grid(reaches, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
+    """Reaches whose midpoint has a GloFAS cell. The river network is fetched with a wider margin than
+    the GloFAS window, so reaches near the edge can fall outside it; they keep the static style."""
+    import shapely
+    points = shapely.line_interpolate_point(np.asarray(reaches.geometry.values, dtype=object), 0.5, normalized=True)
+    mlon = np.asarray([p.x for p in points]); mlat = np.asarray([p.y for p in points])
+    dlat, dlon = abs(float(lat[1] - lat[0])), abs(float(lon[1] - lon[0]))
+    return ((mlat >= lat.min() - dlat / 2) & (mlat <= lat.max() + dlat / 2)
+            & (mlon >= lon.min() - dlon / 2) & (mlon <= lon.max() + dlon / 2))
+
+
 def draw_day(pixel_lines: list, ord_flow: np.ndarray, flow: np.ndarray) -> Image.Image:
     core = Image.new("RGBA", (MAP_WIDTH, MAP_HEIGHT), (0, 0, 0, 0))
     glow = Image.new("RGBA", (MAP_WIDTH, MAP_HEIGHT), (0, 0, 0, 0))
@@ -109,6 +120,12 @@ def main() -> None:
         raise RuntimeError("river flow needs both rivers.geojson and raw/glofas_*.nc")
     q, lat, lon, dates = load_glofas(paths)
     reaches = reaches_frame(features)
+    keep = inside_grid(reaches, lat, lon)
+    if not keep.any():
+        raise RuntimeError("no river reach lies inside the GloFAS grid")
+    outside = int((~keep).sum())
+    features = [f for f, k in zip(features, keep) if k]
+    reaches = reaches[keep].reset_index(drop=True)
     cells, report = match_cells(reaches, q, lat, lon)
     flow = np.asarray(series_from_cells(reaches, q, cells, report), dtype=np.float32)   # m3/s
     if flow.shape == (len(reaches), len(dates)):        # riverpulse returns (reaches, days)
@@ -116,7 +133,8 @@ def main() -> None:
     if flow.shape != (len(dates), len(reaches)):
         raise ValueError(f"unexpected flow series shape {flow.shape}")
     MATCH_JSON.write_text(json.dumps({"summary": report.summary(), "n_reaches": report.n_reaches,
-                                      "n_rescaled": report.n_rescaled, "n_dead": report.n_dead}, indent=2))
+                                      "n_rescaled": report.n_rescaled, "n_dead": report.n_dead,
+                                      "n_outside_grid": outside}, indent=2))
     to_sea = np.asarray([not down for down in reaches["NEXT_DOWN"].fillna(0)], bool)
     save_outlets(features, reaches, flow, dates, to_sea)
     pixel_lines = [_pixel_lines(f["geometry"]) for f in features]

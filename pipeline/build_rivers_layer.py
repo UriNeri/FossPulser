@@ -91,7 +91,7 @@ def build() -> None:
 
     # Featured-river callouts: only the rivers the active preset names (none for custom areas).
     out_draw = ImageDraw.Draw(out)
-    for name, (lon, lat) in FEATURED_RIVER_MOUTHS.items() if name in FEATURED_RIVERS else ():
+    for name, (lon, lat) in [(n, xy) for n, xy in FEATURED_RIVER_MOUTHS.items() if n in FEATURED_RIVERS]:
         x, y = proj.lonlat_to_px(lon, lat)
         r = 4
         out_draw.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, 230))

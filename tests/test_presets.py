@@ -83,3 +83,20 @@ def test_cli_inspect_accepts_toml_presets(preset, expected):
     )
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, check=True)
     assert json.loads(out.stdout)["preset"] == expected
+
+
+@pytest.mark.parametrize("preset, expected", [("israel_coast", {"Yarkon", "Sorek", "Kishon"}), (None, set())])
+def test_rivers_layer_draws_only_the_presets_featured_rivers(tmp_path, preset, expected):
+    bundle = tmp_path / "bundle"
+    (bundle / "curated").mkdir(parents=True)
+    line = {"type": "Feature", "geometry": {"type": "LineString", "coordinates": [[34.9, 32.0], [34.7, 32.1]]},
+            "properties": {"dis_av_cms": 3.0, "ord_flow": 6}}
+    (bundle / "curated" / "rivers.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": [line]}))
+    request = {"name": "t", "bbox": [34.0, 31.0, 35.5, 33.0], "start_date": "2024-01-01", "end_date": "2024-01-02",
+               "width": 120, "sources": ["rivers"], "preset": preset}
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "FOSSPULSER_BUNDLE_DIR": str(bundle),
+           "FOSSPULSER_REQUEST_JSON": json.dumps(request)}
+    result = subprocess.run([sys.executable, "-m", "pipeline.build_rivers_layer"], cwd=ROOT, env=env,
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr[-1500:]
+    assert set(json.loads((bundle / "curated" / "featured_rivers.json").read_text())) == expected

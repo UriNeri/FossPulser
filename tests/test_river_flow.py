@@ -85,6 +85,7 @@ def test_layer_build_draws_daily_flow(tmp_path):
         _reach([[34.9, 31.5], [34.6, 31.5]], 3.0, 900.0, 2, 6),
         _reach([[34.6, 31.5], [34.3, 31.5]], 4.5, 1500.0, 3, 5),
         _reach([[34.3, 31.5], [34.05, 31.5]], 6.0, 2200.0, 0, 5),     # reaches the sea
+        _reach([[33.2, 31.5], [33.0, 31.5]], 1.0, 300.0, 0, 7),       # outside the GloFAS grid: skipped
     ]
     (bundle / "curated" / "rivers.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": rivers}))
     request = {"name": "synthetic", "bbox": [34.0, 31.0, 35.0, 32.0], "start_date": "2024-01-01",
@@ -99,7 +100,8 @@ def test_layer_build_draws_daily_flow(tmp_path):
     flows = [frame["outlet_flow_m3s"] for frame in stats]
     assert int(np.argmax(flows)) == 10 and flows[10] > 5 * flows[0]   # the flood shows on its own day
     assert (bundle / "frames" / stats[10]["path"]).exists()
-    assert "reaches matched" in json.loads((bundle / "frames" / "river_flow_match.json").read_text())["summary"]
+    match = json.loads((bundle / "frames" / "river_flow_match.json").read_text())
+    assert "reaches matched" in match["summary"] and match["n_outside_grid"] == 1
     with np.load(bundle / "curated" / "river_flow_outlets.npz") as outlets:   # input of pipeline.storm_response
         assert outlets["flow"].shape == (1, 31)
         assert outlets["lon"][0] == pytest.approx(34.05) and outlets["upland"][0] == 2200.0
