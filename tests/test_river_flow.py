@@ -100,3 +100,6 @@ def test_layer_build_draws_daily_flow(tmp_path):
     assert int(np.argmax(flows)) == 10 and flows[10] > 5 * flows[0]   # the flood shows on its own day
     assert (bundle / "frames" / stats[10]["path"]).exists()
     assert "reaches matched" in json.loads((bundle / "frames" / "river_flow_match.json").read_text())["summary"]
+    with np.load(bundle / "curated" / "river_flow_outlets.npz") as outlets:   # input of pipeline.storm_response
+        assert outlets["flow"].shape == (1, 31)
+        assert outlets["lon"][0] == pytest.approx(34.05) and outlets["upland"][0] == 2200.0
