@@ -226,8 +226,10 @@ def build() -> None:
     # Keep the legacy mask only for the research preset; generic bundles do
     # not acquire a region-specific political mask.
     from pipeline.config import active_request
-    israel_mask = rasterize_country_mask("Israel") > 0 if active_request().preset == "eastern_mediterranean" else np.zeros_like(land_mask)
-    if active_request().preset == "eastern_mediterranean":
+    from pipeline.presets import israel_annotations
+    with_mask = israel_annotations(active_request().preset)
+    israel_mask = rasterize_country_mask("Israel") > 0 if with_mask else np.zeros_like(land_mask)
+    if with_mask:
         Image.fromarray((israel_mask * 255).astype(np.uint8), "L").save(ISRAEL_MASK_PNG)
     np.savez_compressed(
         FIELDS_NPZ,

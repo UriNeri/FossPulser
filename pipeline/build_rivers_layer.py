@@ -28,6 +28,7 @@ RIVERS_PNG = DATA_CURATED / "rivers.png"
 FEATURED_RIVER_MOUTHS = {
     "Yarkon": (34.7685, 32.1015),
     "Sorek": (34.6985, 31.9290),
+    "Kishon": (35.0310, 32.8190),
 }
 
 # Discharge colour ramp: red (barren, log10(m^3/s) <= -1) -> amber -> cyan ->
@@ -88,9 +89,9 @@ def build() -> None:
     glow = glow.filter(ImageFilter.GaussianBlur(radius=3.0))
     out = Image.alpha_composite(glow, core)
 
-    # Featured-river callouts belong only to the research preset.
+    # Featured-river callouts: only the rivers the active preset names (none for custom areas).
     out_draw = ImageDraw.Draw(out)
-    for name, (lon, lat) in FEATURED_RIVER_MOUTHS.items() if FEATURED_RIVERS else ():
+    for name, (lon, lat) in FEATURED_RIVER_MOUTHS.items() if name in FEATURED_RIVERS else ():
         x, y = proj.lonlat_to_px(lon, lat)
         r = 4
         out_draw.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, 230))
@@ -100,7 +101,7 @@ def build() -> None:
     print(f"[rivers-layer] wrote {RIVERS_PNG}")
 
     # Persist only preset-specific callouts; generic areas have none.
-    meta = {name: proj.lonlat_to_px(lon, lat) for name, (lon, lat) in FEATURED_RIVER_MOUTHS.items() if FEATURED_RIVERS}
+    meta = {name: proj.lonlat_to_px(lon, lat) for name, (lon, lat) in FEATURED_RIVER_MOUTHS.items() if name in FEATURED_RIVERS}
     (DATA_CURATED / "featured_rivers.json").write_text(json.dumps(meta, indent=2))
 
 

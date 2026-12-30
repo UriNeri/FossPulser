@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from pipeline.jobs import JobContext
+from pipeline.presets import taxonomy_demo
 
 STAGES = (
     ("global-context", "build_global_context"),
@@ -82,7 +83,7 @@ def build_bundle(context: JobContext) -> None:
         "bundle_id": context.request.request_id,
         "request": context.request.to_dict(),
         "source_status": context.statuses,
-        "taxonomy_demo": context.request.preset == "eastern_mediterranean",
+        "taxonomy_demo": taxonomy_demo(context.request.preset),
         "data_policy": "Local user-fetched data; no provider data is bundled with the source repository.",
     })
     manifest_path.write_text(json.dumps(manifest, indent=2))

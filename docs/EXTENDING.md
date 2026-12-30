@@ -20,6 +20,14 @@ The default date range starts at `2022-01-01`; a blank end date means latest ava
 
 Edit [`config/regions.toml`](../config/regions.toml) and add a named preset with bounds, default start date, and optional project-owned callouts. Keep regional facility curation and featured-river labels in preset configuration rather than hardcoding them into generic source adapters. The Eastern Mediterranean preset is the only preset with the built-in synthetic taxonomy demonstration.
 
+Each table in that file is one preset, loaded by [`pipeline/presets.py`](../pipeline/presets.py). Required keys are `west`, `south`, `east` and `north`; optional keys are `name`, `start_date`, `featured_rivers` (names with a callout marker in `build_rivers_layer.py`), `taxonomy_demo` and `israel_annotations` (Israel land mask, extra Israeli place labels and curated desalination metadata). Code should ask `pipeline.presets` for these settings rather than compare preset names. On the CLI, use the table name with hyphens:
+
+```bash
+pixi run python -m pipeline fetch --preset israel-coast --data-root /absolute/path/to/local/fosspulser-data
+```
+
+`--start-date` overrides the preset's own start date.
+
 A preset should contain project-authored metadata only. Do not add downloaded shapefiles, NetCDF files, provider rasters, or credentials.
 
 ## Add a source adapter

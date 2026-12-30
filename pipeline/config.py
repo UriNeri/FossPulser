@@ -18,7 +18,7 @@ from typing import Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_START = dt.date(2022, 1, 1)
-DEFAULT_BBOX = (29.0, 29.3, 36.0, 33.4)
+DEFAULT_BBOX = (29.0, 29.3, 36.0, 33.4)  # fallback only; the default preset in config/regions.toml wins
 DEFAULT_WIDTH = 1200
 MAX_PIXELS = 16_000_000
 MAX_AREA_DEGREES = 2500.0
@@ -191,8 +191,19 @@ def data_root(explicit: str | os.PathLike[str] | None = None) -> Path:
     return (ROOT / "data").resolve()
 
 
+def preset_request(name: str, **overrides) -> Request:
+    """A request for a named preset from config/regions.toml. Keyword arguments override Request fields."""
+    from pipeline.presets import get_preset
+    preset = get_preset(name)
+    values = {"bbox": Bbox.from_tuple(preset.bbox), "start_date": preset.start_date,
+              "name": preset.cli_name, "preset": preset.key}
+    values.update({key: value for key, value in overrides.items() if value is not None})
+    return Request(**values)
+
+
 def default_request() -> Request:
-    return Request(Bbox.from_tuple(DEFAULT_BBOX), name="eastern-mediterranean", preset="eastern_mediterranean")
+    from pipeline.presets import DEFAULT_PRESET
+    return preset_request(DEFAULT_PRESET)
 
 
 def active_request() -> Request:
@@ -205,12 +216,13 @@ def bundle_dir() -> Path:
 
 
 def _request_value(name: str):
+    from pipeline.presets import featured_rivers
     request = active_request()
     values = {
         "LAND_BBOX": request.bbox.as_tuple(), "SEA_BBOX": request.bbox.as_tuple(),
         "RIVER_BBOX": request.bbox.padded(0.2).as_tuple(), "HISTORY_START": request.start_date,
         "MAP_WIDTH": request.width, "MAP_HEIGHT": request.height,
-        "FEATURED_RIVERS": ("Yarkon", "Sorek") if request.preset == "eastern_mediterranean" else (),
+        "FEATURED_RIVERS": featured_rivers(request.preset),
         "CAMERA_TARGET_LON": request.bbox.center[0], "CAMERA_TARGET_LAT": request.bbox.center[1],
     }
     return values[name]
