@@ -23,11 +23,12 @@ def run_request(request, *, root: Path | None = None, credentials: dict | None =
     from pipeline.sources.rivers import fetch_rivers
     from pipeline.sources.satellite import fetch_chlorophyll, fetch_chlorophyll_l3, fetch_sst, fetch_turbidity
     from pipeline.sources.terrain import fetch_boundaries, fetch_terrain
+    from pipeline.sources.waves import fetch_waves
     fetchers = {
         "bathymetry": fetch_terrain, "boundaries": fetch_boundaries, "rivers": fetch_rivers,
         "river_flow": fetch_river_flow,
         "facilities": fetch_facilities, "chlorophyll": fetch_chlorophyll,
-        "chlorophyll_l3": fetch_chlorophyll_l3, "turbidity": fetch_turbidity, "sst": fetch_sst,
+        "chlorophyll_l3": fetch_chlorophyll_l3, "turbidity": fetch_turbidity, "waves": fetch_waves, "sst": fetch_sst,
         "precipitation": fetch_precipitation,
     }
     try:

@@ -75,6 +75,20 @@ variable = "RRS670"
 reprocessed_dataset = "cmems_obs-oc_med_bgc-reflectance_my_l3-multi-1km_P1D"
 nrt_dataset = "cmems_obs-oc_med_bgc-reflectance_nrt_l3-multi-1km_P1D"
 
+[copernicus_waves]
+name = "Copernicus Marine Mediterranean Sea Waves Reanalysis, hourly significant wave height"
+url = "https://marine.copernicus.eu/"
+product_url = "https://data.marine.copernicus.eu/product/MEDSEA_MULTIYEAR_WAV_006_012"
+nrt_product_url = "https://data.marine.copernicus.eu/product/MEDSEA_ANALYSISFORECAST_WAV_006_017"
+license_url = "https://marine.copernicus.eu/user-corner/service-commitments-and-licence"
+auth = "copernicus"
+coverage = "Mediterranean, 1985 onwards, ~4 km hourly"
+optional = true
+use = "covariate of pipeline.storm_response; stored as daily mean and maximum, no map layer"
+variable = "VHM0"
+reprocessed_dataset = "cmems_mod_med_wav_my_4.2km_PT1H-i"
+nrt_dataset = "cmems_mod_med_wav_anfc_4.2km_PT1H-i"
+
 [copernicus_sst]
 name = "Copernicus Marine Mediterranean sea-surface temperature"
 url = "https://marine.copernicus.eu/"
