@@ -998,6 +998,7 @@ fn map_viewport(s: &State) -> El {
                     el().absolute(0.0, 0.0)
                         .w(w)
                         .h(h)
+                        .opacity(gap_fill_opacity(s.color_intensity))
                         .pixels_fit(img.pixels(), SurfaceFit::Fill),
                 );
             }
@@ -1463,6 +1464,15 @@ fn color_legend(s: &State) -> El {
     }
 }
 
+/// Gap-fill hatching opacity at full colour intensity. The PNG stripes are
+/// already translucent; this keeps cloudy days readable underneath them.
+const GAP_FILL_OPACITY: f32 = 0.4;
+
+/// Hatching annotates the chlorophyll colours, so it fades along with them.
+fn gap_fill_opacity(color_intensity: f32) -> f32 {
+    GAP_FILL_OPACITY * color_intensity
+}
+
 /// The chlorophyll legend's line about provider gap-filling for this day.
 fn gap_fill_note(s: &State, frame: Option<&RasterFrame>) -> El {
     if !has_gap_fill(s) {
@@ -1479,7 +1489,7 @@ fn gap_fill_note(s: &State, frame: Option<&RasterFrame>) -> El {
         ),
         None => "Gap-filling unknown for this day (no L3 data)".to_string(),
     };
-    text(line).font(type_::LABEL).color(c(TEXT_MUTED))
+    text(line).font(type_::LABEL).color(c(TEXT_MUTED)).wrap()
 }
 
 fn river_legend(s: &State) -> El {
@@ -2013,9 +2023,11 @@ fn source_toggle(s: &State, name: &'static str, label: &'static str, note: &'sta
         .child(text(if on { "On" } else { "Off" }).color(c(if on { ACCENT } else { TEXT_MUTED })))
         .child(
             col()
+                .grow(1.0)
+                .min_w(0.0)
                 .gap(2.0)
                 .child(text(label).color(c(TEXT_PRIMARY)))
-                .child(text(note).font(type_::LABEL).color(c(TEXT_MUTED))),
+                .child(text(note).font(type_::LABEL).color(c(TEXT_MUTED)).wrap()),
         )
 }
 
@@ -2817,5 +2829,74 @@ mod optional_layer_tests {
         assert_eq!(gaps[0].path, "chl_gapfill/gap_000.png");
         assert!(gaps[1].path.is_empty());
         assert_eq!(gaps[1].date, "2024-01-02");
+    }
+
+    #[test]
+    fn gap_fill_hatching_stays_fainter_than_the_colours() {
+        assert!(gap_fill_opacity(1.0) > 0.0);
+        assert!(gap_fill_opacity(1.0) <= 0.5);
+        assert!(gap_fill_opacity(0.5) < gap_fill_opacity(1.0));
+        assert_eq!(gap_fill_opacity(0.0), 0.0);
+    }
+
+    /// Lays `view` out headlessly; returns its "box" element's rect and every text's.
+    fn text_rects(view: fn(&State, &mut Cx<State>) -> El) -> ([f32; 4], Vec<[f32; 4]>) {
+        let env = rune::Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = rune::Runtime::new(init(), view, (600.0, 400.0), env);
+        rt.frame(0.0);
+        let elements = rt.elements();
+        let bounds = elements.iter().find(|e| e.key.as_deref() == Some("box"));
+        let texts = elements.iter().filter(|e| e.text.is_some());
+        (
+            bounds.expect("box is laid out").rect,
+            texts.map(|e| e.rect).collect(),
+        )
+    }
+
+    #[test]
+    fn long_source_notes_stay_inside_their_fetch_panel_box() {
+        let (bounds, texts) = text_rects(|s, _| {
+            let toggle = source_toggle(
+                s,
+                "river_flow",
+                "Daily river flow",
+                "GloFAS; EWDS token in ~/.cdsapirc; may queue for hours",
+            );
+            col().child(col().key("box").w(292.0).child(toggle))
+        });
+        assert_eq!(texts.len(), 3);
+        for rect in texts {
+            let right = rect[0] + rect[2];
+            assert!(right <= bounds[0] + bounds[2], "{rect:?} leaves {bounds:?}");
+        }
+    }
+
+    #[test]
+    fn gap_fill_note_wraps_in_the_legend() {
+        // The legend stretches the note to its own width, so an unwrapped note
+        // shows up as a single line rather than as a wide rect.
+        let (_, texts) = text_rects(|_, _| {
+            let mut s = init();
+            let frame = RasterFrame {
+                index: 0,
+                date: "2024-01-01".into(),
+                mean: None,
+                noaa_date: None,
+                min: None,
+                max: None,
+                path: "chl/chl_000.png".into(),
+                gap_fill_path: Some("chl_gapfill/gap_000.png".into()),
+                observed_fraction: Some(0.5),
+            };
+            s.manifest.chlorophyll_frames = vec![frame];
+            s.gap_frames = gap_fill_frames(&s.manifest);
+            let note = gap_fill_note(&s, s.manifest.chlorophyll_frames.first());
+            col().child(col().key("box").w(192.0).child(note))
+        });
+        let one_line = 15.0;
+        assert!(texts[0][3] >= 2.0 * one_line, "one line: {:?}", texts[0]);
     }
 }
