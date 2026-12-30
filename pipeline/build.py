@@ -17,6 +17,7 @@ STAGES = (
     ("rivers-layer", "build_rivers_layer"),
     ("chlorophyll-layer", "build_chlorophyll_layers"),
     ("sst-layer", "build_sst_layers"),
+    ("turbidity-layer", "build_turbidity_layers"),
     ("precipitation-layer", "build_precip_layer"),
     ("labels", "build_labels"),
     ("manifest", "build_manifest"),
@@ -51,6 +52,10 @@ def build_bundle(context: JobContext) -> None:
             continue
         if stage == "chlorophyll-layer" and not (context.paths.raw / "chlorophyll.nc").exists():
             context.status("chlorophyll-layer", "unavailable", "no chlorophyll input")
+            continue
+        if stage == "turbidity-layer" and not (context.paths.raw / "turbidity.nc").exists():
+            if "turbidity" in context.request.sources:
+                context.status("turbidity-layer", "unavailable", "no turbidity input")
             continue
         if stage == "sst-layer" and not (context.paths.raw / "sst.nc").exists():
             context.status("sst-layer", "unavailable", "no SST input")

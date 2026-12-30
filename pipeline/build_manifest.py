@@ -26,6 +26,7 @@ from pipeline.config import (
 
 STATS_JSON = DATA_FRAMES / "chlorophyll_stats.json"
 SST_STATS_JSON = DATA_FRAMES / "sst_stats.json"
+TURBIDITY_STATS_JSON = DATA_FRAMES / "turbidity_stats.json"
 LABELS_JSON = DATA_CURATED / "labels.json"
 OBLIQUE_MANIFEST = DATA_FRAMES / "oblique_manifest.json"
 
@@ -37,12 +38,14 @@ def rel_to_frames(p) -> str:
         return str(p)
 
 
-def validate_geometry(stats: list[dict], sst_stats: list[dict], labels: dict) -> None:
+def validate_geometry(stats: list[dict], sst_stats: list[dict], labels: dict, turbidity_stats: list[dict] = ()) -> None:
     """Reject stale rasters or labels before publishing a mixed-extent map."""
     expected = (MAP_WIDTH, MAP_HEIGHT)
     paths = [path for path in (DATA_CURATED / "basemap.png", DATA_CURATED / "lake_outlines.png", DATA_CURATED / "rivers.png") if path.exists()]
     paths += [DATA_FRAMES / stats[0]["path"]] if stats else []
+    paths += [DATA_FRAMES / frame["gap_fill_path"] for frame in stats[:1] if frame.get("gap_fill_path")]
     paths += [DATA_FRAMES / sst_stats[0]["path"]] if sst_stats else []
+    paths += [DATA_FRAMES / turbidity_stats[0]["path"]] if turbidity_stats else []
     for path in paths:
         with Image.open(path) as image:
             if image.size != expected:
@@ -70,7 +73,8 @@ def main() -> None:
     if PRECIP_JSON.exists():
         precipitation = json.loads(PRECIP_JSON.read_text())
 
-    validate_geometry(stats, sst_stats, labels)
+    turbidity_stats = json.loads(TURBIDITY_STATS_JSON.read_text()) if TURBIDITY_STATS_JSON.exists() else []
+    validate_geometry(stats, sst_stats, labels, turbidity_stats)
     if not GLOBAL_CONTEXT_PNG.exists():
         raise RuntimeError("global context is required for a publishable bundle")
     with Image.open(GLOBAL_CONTEXT_PNG) as image:
@@ -91,6 +95,7 @@ def main() -> None:
         "rivers_layer": "../curated/rivers.png" if (DATA_CURATED / "rivers.png").exists() else None,
         "chlorophyll_frames": stats,
         "sst_frames": sst_stats,
+        "turbidity_frames": turbidity_stats,
         "oblique_frames": oblique,
         "precipitation": precipitation,
         "places": labels["places"],

@@ -39,6 +39,32 @@ coverage = "Mediterranean"
 reprocessed_dataset = "cmems_obs-oc_med_bgc-plankton_my_l4-gapfree-multi-1km_P1D"
 nrt_dataset = "cmems_obs-oc_med_bgc-plankton_nrt_l4-gapfree-multi-1km_P1D"
 
+[copernicus_chlorophyll_l3]
+name = "Copernicus Marine Mediterranean daily cloud-masked (L3) chlorophyll"
+url = "https://marine.copernicus.eu/"
+product_url = "https://data.marine.copernicus.eu/product/OCEANCOLOUR_MED_BGC_L3_MY_009_143"
+nrt_product_url = "https://data.marine.copernicus.eu/product/OCEANCOLOUR_MED_BGC_L3_NRT_009_141"
+license_url = "https://marine.copernicus.eu/user-corner/service-commitments-and-licence"
+auth = "copernicus"
+coverage = "Mediterranean"
+optional = true
+use = "marks gap-filled cells of the L4 field; never used as values"
+reprocessed_dataset = "cmems_obs-oc_med_bgc-plankton_my_l3-multi-1km_P1D"
+nrt_dataset = "cmems_obs-oc_med_bgc-plankton_nrt_l3-multi-1km_P1D"
+
+[copernicus_turbidity]
+name = "Copernicus Marine Mediterranean daily cloud-masked (L3) red reflectance, Rrs(670), as a turbidity proxy"
+url = "https://marine.copernicus.eu/"
+product_url = "https://data.marine.copernicus.eu/product/OCEANCOLOUR_MED_BGC_L3_MY_009_143"
+nrt_product_url = "https://data.marine.copernicus.eu/product/OCEANCOLOUR_MED_BGC_L3_NRT_009_141"
+license_url = "https://marine.copernicus.eu/user-corner/service-commitments-and-licence"
+auth = "copernicus"
+coverage = "Mediterranean"
+optional = true
+variable = "RRS670"
+reprocessed_dataset = "cmems_obs-oc_med_bgc-reflectance_my_l3-multi-1km_P1D"
+nrt_dataset = "cmems_obs-oc_med_bgc-reflectance_nrt_l3-multi-1km_P1D"
+
 [copernicus_sst]
 name = "Copernicus Marine Mediterranean sea-surface temperature"
 url = "https://marine.copernicus.eu/"

@@ -18,6 +18,13 @@ ERDDAP = "https://coastwatch.noaa.gov/erddap"
 MEDITERRANEAN = Bbox(-6.0, 30.0, 36.5, 46.0, enforce_area_limit=False)
 CHL_MY = "cmems_obs-oc_med_bgc-plankton_my_l4-gapfree-multi-1km_P1D"
 CHL_NRT = "cmems_obs-oc_med_bgc-plankton_nrt_l4-gapfree-multi-1km_P1D"
+# Cloud-masked (not gap-filled) daily L3 chlorophyll: an empty cell means no satellite view that day.
+CHL_L3_MY = "cmems_obs-oc_med_bgc-plankton_my_l3-multi-1km_P1D"
+CHL_L3_NRT = "cmems_obs-oc_med_bgc-plankton_nrt_l3-multi-1km_P1D"
+# Turbidity proxy: cloud-masked red remote-sensing reflectance at 670 nm, which rises with suspended sediment.
+TURB_MY = "cmems_obs-oc_med_bgc-reflectance_my_l3-multi-1km_P1D"
+TURB_NRT = "cmems_obs-oc_med_bgc-reflectance_nrt_l3-multi-1km_P1D"
+TURB_VARIABLE = "RRS670"
 SST_REP = "cmems_SST_MED_SST_L4_REP_OBSERVATIONS_010_021"
 SST_NRT = "SST_MED_SST_L4_NRT_OBSERVATIONS_010_004_a_V2"
 
@@ -39,7 +46,8 @@ def _dataset_last_day(cm, dataset_id: str) -> dt.date:
 
 
 def _copernicus_field(context: JobContext, *, source: str, variable: str,
-                      reprocessed: str, nrt: str, output: Path) -> bool:
+                      reprocessed: str, nrt: str, output: Path,
+                      fallback_note: str = "NOAA fallback will be used where possible") -> bool:
     bbox = context.request.bbox
     if bbox.crosses_dateline or not bbox.intersects(MEDITERRANEAN):
         context.status(source, "unavailable", "Mediterranean Copernicus product does not cover this area")
@@ -78,9 +86,12 @@ def _copernicus_field(context: JobContext, *, source: str, variable: str,
         if not parts:
             raise RuntimeError("no observations in requested range")
         field = xr.concat(parts, dim="time").sortby("time") if len(parts) > 1 else parts[0]
-        if source == "chlorophyll":
+        if source.startswith("chlorophyll"):
             field = field.rename("chlor_a").expand_dims("altitude", axis=1)
             field.attrs["units"] = "mg m-3"
+        elif source == "turbidity":
+            field = field.rename("rrs670")
+            field.attrs["units"] = "sr-1"
         else:
             field = field.rename("sst_kelvin")
             field.attrs["units"] = "kelvin"
@@ -91,7 +102,7 @@ def _copernicus_field(context: JobContext, *, source: str, variable: str,
                        product=reprocessed, coverage=list(coverage.as_tuple()))
         return True
     except Exception as error:
-        context.status(source, "unavailable", f"Copernicus unavailable: {type(error).__name__}; NOAA fallback will be used where possible")
+        context.status(source, "unavailable", f"Copernicus unavailable: {type(error).__name__}; {fallback_note}")
         return False
 
 
@@ -169,6 +180,25 @@ def fetch_chlorophyll(context: JobContext) -> None:
             context.status("chlorophyll", "unavailable", f"no chlorophyll source available: {type(error).__name__}: {error}")
         else:
             context.status("chlorophyll", "partial", "Copernicus available; NOAA supplement unavailable")
+
+
+def fetch_chlorophyll_l3(context: JobContext) -> None:
+    """Optional cloud-masked chlorophyll, used only to mark where the gap-free L4 field was filled.
+
+    It is never substituted for the primary field and never filled spatially or temporally.
+    """
+    _copernicus_field(context, source="chlorophyll_l3", variable="CHL",
+                      reprocessed=CHL_L3_MY, nrt=CHL_L3_NRT,
+                      output=context.paths.raw / "chlorophyll_l3.nc",
+                      fallback_note="no gap-fill marking for this bundle")
+
+
+def fetch_turbidity(context: JobContext) -> None:
+    """Optional turbidity proxy (red reflectance, L3). Cloudy cells stay empty; nothing is filled."""
+    _copernicus_field(context, source="turbidity", variable=TURB_VARIABLE,
+                      reprocessed=TURB_MY, nrt=TURB_NRT,
+                      output=context.paths.raw / "turbidity.nc",
+                      fallback_note="no turbidity layer for this bundle")
 
 
 def fetch_sst(context: JobContext) -> None:
