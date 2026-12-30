@@ -23,6 +23,16 @@ Method
   years +- 15 days when there are 3+ years), so storms stay clustered and the season
   aligned. The p-value is the share of null runs at least as large as observed.
 
+* Waves (when the bundle has the ``waves`` source): storms bring rain and rough seas
+  together, and waves alone can stir up sediment. The wave driver is log10 of the mean
+  significant wave height near the mouth over the day and the WAVE_DAYS - 1 days before,
+  minus its own 45-day running median. Its effect on each layer is one slope, fitted over
+  all mouths on quiet days only: no mouth above its flood threshold, and none within
+  days -3..8 of a flood event. Slope x driver is then removed from every day and the same
+  composite is rerun (``wave_adjusted``). Its interval covers the storms and the slope.
+  This assumes waves act during floods as they do on quiet days; ``wave_effect`` warns
+  when flood-day waves exceed anything in the quiet days. Unadjusted results are unchanged.
+
 This is an association, not proof of cause. Flows are modelled (GloFAS); gap-filled
 L4 chlorophyll is weakly constrained on cloudy storm days (compare the L3 result);
 near river mouths, satellite chlorophyll can partly be sediment or CDOM (compare the
@@ -49,6 +59,11 @@ STORM_GAP = 3
 RESPONSE = (0, 8)          # days averaged for a storm's change
 MIN_SEEN = 0.25            # share of a zone's cells that must be observed on a day (L3 layers)
 N_PERM = 1000
+WAVE_DAYS = 3              # days averaged for the wave driver: the day itself and those before
+QUIET_PRE = 3              # days before a flood event left out of the wave fit
+MIN_QUIET_DAYS = 30
+SLOPE_BLOCK = 10           # days per block when resampling the wave slope
+WAVE_KM = 25.0             # a mouth with no wave cell this close gets no wave driver
 
 LAYERS = {   # name -> (raw file, variable)
     "chlorophyll": ("chlorophyll.nc", "chlor_a"),
@@ -89,7 +104,7 @@ def flow_groups(q: np.ndarray) -> np.ndarray:
 
 def find_events(q: np.ndarray) -> np.ndarray:
     T = len(q)
-    threshold = max(float(np.nanpercentile(q, 95)), 0.5)
+    threshold = flood_threshold(q)
     up = np.flatnonzero((q[1:] >= threshold) & (q[:-1] < threshold)) + 1
     keep, last = [], -10 ** 9
     for day in up:
@@ -191,6 +206,86 @@ def summarise(anom: np.ndarray, events: list[np.ndarray], rng: np.random.Generat
     return result
 
 
+# ---------------------------------------------------------------- waves
+
+def flood_threshold(q: np.ndarray) -> float:
+    return max(float(np.nanpercentile(q, 95)), 0.5)
+
+
+def wave_driver(height: np.ndarray) -> np.ndarray:
+    """(mouths, days) wave height in metres -> log10 of its trailing mean, minus the running median."""
+    import pandas as pd
+    trailing = pd.DataFrame(height.T).rolling(WAVE_DAYS, min_periods=1).mean().to_numpy().T
+    with np.errstate(invalid="ignore", divide="ignore"):
+        logged = np.where(trailing > 0, np.log10(trailing), np.nan)
+    return np.stack([row - running_median(row) for row in logged])
+
+
+def quiet_days(q: np.ndarray, events: list[np.ndarray]) -> np.ndarray:
+    """Days with no mouth in flood and no flood response under way at any mouth."""
+    quiet = ~np.any([row >= flood_threshold(row) for row in q], axis=0)
+    for day in {int(d) for ev in events for d in ev}:
+        quiet[max(0, day - QUIET_PRE):day + RESPONSE[1] + 1] = False
+    return quiet
+
+
+def fit_wave_effect(anom: np.ndarray, driver: np.ndarray, quiet: np.ndarray,
+                    rng: np.random.Generator, n_boot: int = 2000) -> dict | None:
+    """One slope over all mouths (each about its own mean), with block-resampled draws of it."""
+    use = np.isfinite(anom) & np.isfinite(driver) & quiet
+    days = np.flatnonzero(use.any(0))
+    if len(days) < MIN_QUIET_DAYS:
+        return None
+    count = np.maximum(use.sum(1, keepdims=True), 1)
+    x = np.where(use, driver, 0.0)
+    y = np.where(use, anom, 0.0)
+    x = np.where(use, x - x.sum(1, keepdims=True) / count, 0.0)
+    y = np.where(use, y - y.sum(1, keepdims=True) / count, 0.0)
+    xy, xx = (x * y).sum(0), (x * x).sum(0)
+    if xx.sum() <= 0:
+        return None
+    starts = np.arange(0, anom.shape[1], SLOPE_BLOCK)
+    block_xy, block_xx = np.add.reduceat(xy, starts), np.add.reduceat(xx, starts)
+    filled = np.flatnonzero(block_xx > 0)
+    picks = rng.choice(filled, size=(n_boot, len(filled)))
+    norm = np.sqrt(xx.sum() * (y * y).sum())
+    return {"slope": float(xy.sum() / xx.sum()), "draws": block_xy[picks].sum(1) / block_xx[picks].sum(1),
+            "correlation": float(xy.sum() / norm) if norm > 0 else None, "n_days": int(len(days))}
+
+
+def wave_adjusted(anom: np.ndarray, driver: np.ndarray, events: list[np.ndarray], quiet: np.ndarray,
+                  n_perm: int, seed: int) -> dict:
+    """Rerun the storm composite with the wave effect, learned on quiet days, removed."""
+    rng = np.random.default_rng(seed)
+    fit = fit_wave_effect(anom, driver, quiet, rng)
+    if fit is None:
+        return {"wave_effect": {"note": f"fewer than {MIN_QUIET_DAYS} usable quiet days: waves not removed"}}
+    in_response = np.zeros(anom.shape, bool)
+    for row, ev in zip(in_response, events):
+        for day in ev:
+            row[day + RESPONSE[0]:day + RESPONSE[1] + 1] = True
+    usable = np.isfinite(anom) & np.isfinite(driver)
+    flood_waves = driver[usable & in_response]
+    beyond = float((flood_waves > driver[usable & quiet].max()).mean()) if flood_waves.size else 0.0
+    effect = {"slope": fit["slope"], "slope_ci95": [float(v) for v in np.percentile(fit["draws"], [2.5, 97.5])],
+              "correlation": fit["correlation"], "n_quiet_days": fit["n_days"],
+              "share_of_flood_days_beyond_quiet_range": beyond}
+    if beyond > 0:
+        effect["warning"] = "some flood days had rougher seas than any quiet day: the adjustment extrapolates there"
+    adjusted = summarise(anom - fit["slope"] * driver, events, rng, n_perm)
+    if "ci95_log10" in adjusted:
+        # The composite is linear, so each slope draw shifts a storm's change by slope x its wave change.
+        groups = storms(events)
+        raw = storm_change(storm_composite(np.where(usable, anom, np.nan), events, groups))
+        rough = storm_change(storm_composite(np.where(usable, driver, np.nan), events, groups))
+        finite = np.isfinite(raw) & np.isfinite(rough)
+        raw, rough = raw[finite], rough[finite]
+        picks = rng.integers(0, len(raw), size=(len(fit["draws"]), len(raw)))
+        means = raw[picks].mean(1) - fit["draws"] * rough[picks].mean(1)
+        adjusted["ci95_log10"] = [float(v) for v in np.percentile(means, [2.5, 97.5])]
+    return {"wave_effect": effect, "wave_adjusted": adjusted}
+
+
 # ---------------------------------------------------------------- bundle input
 
 def _dates(dataset) -> list[str]:
@@ -276,6 +371,37 @@ def zone_series(path: Path, variable_name: str, masks: list[tuple], dates: list[
     return out
 
 
+def wave_series(path: Path, groups: list[list[dict]], dates: list[str]) -> np.ndarray:
+    """(flow groups, days) daily mean wave height near each group's mouths, on the flow's dates.
+
+    The wave grid is about 4 km, so a mouth with no sea cell within NEAR_KM takes its
+    nearest one, up to WAVE_KM away.
+    """
+    import netCDF4 as nc
+    out = np.full((len(groups), len(dates)), np.nan)
+    position = {d: i for i, d in enumerate(dates)}
+    with nc.Dataset(path) as dataset:
+        height = np.ma.filled(dataset.variables["hs_mean"][:], np.nan).astype(float)
+        LON, LAT = np.meshgrid(np.asarray(dataset.variables["longitude"][:], float),
+                               np.asarray(dataset.variables["latitude"][:], float))
+        days = _dates(dataset)
+    sea = np.isfinite(height).any(0)
+    if not sea.any():
+        return out
+    rows = [(i, position[d]) for i, d in enumerate(days) if d in position]
+    source, target = [r[0] for r in rows], [r[1] for r in rows]
+    for g, mouths in enumerate(groups):
+        cells = np.zeros(sea.shape, bool)
+        for m in mouths:
+            km = np.where(sea, np.hypot((LON - m["lon"]) * np.cos(np.radians(m["lat"])) * 111.32,
+                                        (LAT - m["lat"]) * 110.57), np.inf)
+            if km.min() <= WAVE_KM:
+                cells |= km <= max(NEAR_KM, km.min())
+        if cells.any():
+            out[g, target] = np.nanmean(height[:, cells], axis=1)[source]
+    return out
+
+
 def analyse_bundle(bundle: Path, n_perm: int = N_PERM, seed: int = 0) -> dict:
     import netCDF4 as nc
     bundle = Path(bundle)
@@ -309,6 +435,12 @@ def analyse_bundle(bundle: Path, n_perm: int = N_PERM, seed: int = 0) -> dict:
                      for g in leaders]
     events = [find_events(q[g]) for g in leaders]
     rng = np.random.default_rng(seed)
+    waves_path = bundle / "raw" / "waves.nc"
+    driver = None
+    if waves_path.exists():
+        driver = wave_driver(wave_series(
+            waves_path, [[m for i, m in enumerate(mouths) if labels[i] == g] for g in leaders], dates))
+        quiet = quiet_days(q[leaders], events)
     layers = {}
     for name, (filename, variable) in LAYERS.items():
         path = bundle / "raw" / filename
@@ -318,12 +450,22 @@ def analyse_bundle(bundle: Path, n_perm: int = N_PERM, seed: int = 0) -> dict:
         anom = np.stack([anomaly(series[0, g], series[1, g]) for g in range(len(leaders))])
         layers[name] = summarise(anom, events, rng, n_perm)
         layers[name]["observed_share_of_days"] = float(np.isfinite(anom).mean())
+        if driver is not None:
+            layers[name].update(wave_adjusted(anom, driver, events, quiet, n_perm, seed))
+    extra = {}
+    if driver is not None:
+        # The same composite of the waves themselves: are seas rougher during floods?
+        rough = summarise(driver, events, np.random.default_rng(seed), n_perm)
+        if "mean_change_log10" in rough:
+            rough["height_ratio"] = float(10 ** rough["mean_change_log10"])
+        extra["waves"] = rough
     return {
         "method": "storm composite of coastal minus offshore log10 change, days 0..8 vs -10..-3 (S. Lazar, Israel River Pulse)",
         "dates": [dates[0], dates[-1]] if dates else None,
         "mouths": mouths,
         "n_flow_groups": len(leaders),
         "layers": layers,
+        **extra,
         "caveat": CAVEAT,
     }
 

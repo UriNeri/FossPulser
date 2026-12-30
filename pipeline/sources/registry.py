@@ -16,6 +16,8 @@ SOURCES = {
                        "coverage": "Copernicus Mediterranean", "default": False},
     "turbidity": {"label": "Turbidity proxy (red reflectance, cloud-masked)", "auth": "Copernicus",
                   "coverage": "Copernicus Mediterranean", "default": False},
+    "waves": {"label": "Wave height (for the storm analysis; no map layer)", "auth": "Copernicus",
+              "coverage": "Copernicus Mediterranean, 1985 onwards", "default": False},
     "sst": {"label": "Sea-surface temperature", "auth": "optional Copernicus", "coverage": "NOAA global + Copernicus Mediterranean"},
     "precipitation": {"label": "Precipitation point samples", "auth": "none", "coverage": "global"},
 }
@@ -26,6 +28,6 @@ def capabilities(request: Request) -> dict:
     for name, metadata in SOURCES.items():
         item = dict(metadata)
         item["selected"] = name in request.sources
-        item["mediterranean_intersection"] = request.bbox.intersects(MEDITERRANEAN) if name in {"chlorophyll", "chlorophyll_l3", "turbidity", "sst"} else None
+        item["mediterranean_intersection"] = request.bbox.intersects(MEDITERRANEAN) if name in {"chlorophyll", "chlorophyll_l3", "turbidity", "waves", "sst"} else None
         result[name] = item
     return result

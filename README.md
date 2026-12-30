@@ -257,7 +257,9 @@ With daily river flow and chlorophyll in a bundle, an offline analysis asks whet
 pixi run python -m pipeline.storm_response --bundle /path/to/fosspulser-data/bundles/<id> --out storm_response.json
 ```
 
-The result lists the river mouths used, the number of storms, the mean change over days 0-8 (log10, with a 95% interval over storms), the share of storms with a rise, and a p-value against a null that shifts all flood dates together. It is an association, not proof of cause, and it does not modify the bundle. The method is described at the top of [`pipeline/storm_response.py`](pipeline/storm_response.py).
+The result lists the river mouths used, the number of storms, the mean change over days 0-8 (log10, with a 95% interval over storms), the share of storms with a rise, and a p-value against a null that shifts all flood dates together. Storms bring rough seas as well as rain, and waves alone can stir up sediment. If the bundle also has the optional `waves` source, each layer gets a second result, `wave_adjusted`: the effect of waves is learned on days without floods, removed from every day, and the same composite is rerun. `wave_effect` reports that effect and warns when flood days had rougher seas than any quiet day; `waves` reports how much rougher seas are during floods. The unadjusted results do not change. Intervals from few storms are too narrow: in simulations with nine storms, the 95% interval held the true value about 85% of the time.
+
+It is an association, not proof of cause, and it does not modify the bundle. The method is described at the top of [`pipeline/storm_response.py`](pipeline/storm_response.py).
 
 The worker protocol is newline-delimited JSON. It accepts a request envelope on standard input and emits progress events on standard output. Credentials must be supplied in that input envelope, never as command-line arguments.
 

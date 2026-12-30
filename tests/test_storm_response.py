@@ -101,3 +101,32 @@ def test_missing_flow_is_a_clear_error(tmp_path):
     (tmp_path / "raw").mkdir()
     with pytest.raises(SystemExit, match="river_flow"):
         sr.analyse_bundle(tmp_path)
+
+
+def _add_waves(bundle: Path) -> None:
+    """Waves on a ~4 km grid with land cells empty; rough seas come with every flood."""
+    rng = np.random.default_rng(5)
+    lat, lon = np.arange(30.6, 32.4, 0.0417), np.arange(33.6, 34.9, 0.0417)
+    logged = np.convolve(rng.normal(-0.1, 0.2, DAYS + 4), np.ones(5) / np.sqrt(5), "valid")
+    for day in FLOODS:
+        logged[day:day + 3] = 0.3
+    hs = (10 ** logged)[:, None, None] * np.ones((1, lat.size, lon.size))
+    hs[:, :, lon > 34.70] = np.nan
+    times = np.datetime64("2020-01-01") + np.arange(DAYS).astype("timedelta64[D]")
+    xr.Dataset({"hs_mean": (("time", "latitude", "longitude"), hs.astype(np.float32))},
+               coords={"time": times, "latitude": lat, "longitude": lon}).to_netcdf(bundle / "raw" / "waves.nc")
+
+
+def test_waves_add_results_without_changing_the_original_ones(tmp_path):
+    bundle = _bundle(tmp_path, response=0.3)
+    before = sr.analyse_bundle(bundle, n_perm=50)
+    assert "waves" not in before and "wave_adjusted" not in before["layers"]["chlorophyll"]
+    _add_waves(bundle)
+    after = sr.analyse_bundle(bundle, n_perm=50)
+    chl = dict(after["layers"]["chlorophyll"])
+    adjusted, effect = chl.pop("wave_adjusted"), chl.pop("wave_effect")
+    assert chl == before["layers"]["chlorophyll"]
+    assert adjusted["mean_change_log10"] > 0.15        # the river signal does not come from waves
+    assert abs(effect["slope"]) < 0.05
+    assert after["waves"]["mean_change_log10"] > 0.1   # seas are rougher during floods
+    assert after["waves"]["height_ratio"] > 1.2

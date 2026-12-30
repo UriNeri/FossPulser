@@ -501,6 +501,7 @@ fn stage_description(stage: &str) -> &str {
         "sst" => "Sea-surface temperature",
         "chlorophyll_l3" => "Cloud-masked chlorophyll (gap-fill marking)",
         "turbidity" => "Turbidity proxy (red reflectance)",
+        "waves" => "Wave height (for the storm analysis)",
         "river_flow" => "Daily river flow (GloFAS, can queue for hours)",
         "precipitation" => "Rainfall (Open-Meteo)",
         "rivers" => "River network (HydroRIVERS)",
@@ -2152,6 +2153,12 @@ fn fetch_panel(s: &State) -> El {
                     "turbidity",
                     "Turbidity proxy",
                     "Red reflectance L3; Copernicus account",
+                ))
+                .child(source_toggle(
+                    s,
+                    "waves",
+                    "Wave height",
+                    "For the storm analysis, no map layer; Copernicus account",
                 ))
                 .child(source_toggle(
                     s,
