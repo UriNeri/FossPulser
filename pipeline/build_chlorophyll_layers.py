@@ -8,6 +8,11 @@ temporal averaging, carry-forward, or nearest-date substitution. Spatial gaps
 use a nearby valid source cell within a limited distance. No values are
 synthesized where neither source has same-day support.
 
+When the optional cloud-masked L3 product was fetched (source ``chlorophyll_l3``),
+each frame also gets a hatched overlay of the Copernicus cells that had no
+satellite view that day, i.e. where the gap-free L4 value was interpolated by
+the provider (DINEOF). L3 is only used for this marking, never as a value.
+
 Run: `pixi run python pipeline/build_chlorophyll_layers.py`
 """
 from __future__ import annotations
@@ -23,6 +28,7 @@ from scipy.ndimage import distance_transform_edt
 
 from pipeline.config import (
     CHLOROPHYLL_GLOBAL_NC,
+    CHLOROPHYLL_L3_NC,
     CHLOROPHYLL_NC,
     DATA_CURATED,
     DATA_FRAMES,
@@ -156,9 +162,43 @@ def sample_source(source: dict, date: dt.date, out_lat: np.ndarray, out_lon: np.
     return values, np.isfinite(values), date
 
 
+def observed_mask(source: dict, date: dt.date, out_lat: np.ndarray, out_lon: np.ndarray) -> np.ndarray | None:
+    """Cells with a same-day L3 observation (nearest source cell, no filling). None when the date is absent."""
+    source_index = source["date_indices"].get(date)
+    if source_index is None:
+        return None
+    lat_order = np.argsort(source["lats"])
+    seen = np.isfinite(source["values"][source_index])[lat_order].astype(np.float32)
+    sampled = RegularGridInterpolator(
+        (source["lats"][lat_order], source["lons"]), seen, method="nearest", bounds_error=False, fill_value=0.0
+    )((out_lat, out_lon))
+    return sampled > 0.5
+
+
+def gap_fill_overlay(gap: np.ndarray, spacing: int = 6) -> Image.Image:
+    """Diagonal white hatching over gap-filled cells, transparent elsewhere."""
+    yy, xx = np.indices(gap.shape)
+    stripe = ((xx + yy) % spacing) < 2
+    rgba = np.zeros(gap.shape + (4,), dtype=np.uint8)
+    rgba[..., :3] = 255
+    rgba[..., 3] = np.where(gap & stripe, 120, 0).astype(np.uint8)
+    return Image.fromarray(rgba, "RGBA")
+
+
+def gap_fill_stats(valid_copernicus: np.ndarray, seen: np.ndarray | None) -> dict:
+    """Counts for one frame. Unknown (None) when no L3 data exists for the date, never 0."""
+    if seen is None:
+        return {"observed_pixels": None, "gap_filled_pixels": None, "observed_fraction": None}
+    total = int(valid_copernicus.sum())
+    observed = int((valid_copernicus & seen).sum())
+    return {"observed_pixels": observed, "gap_filled_pixels": total - observed,
+            "observed_fraction": observed / total if total else None}
+
+
 def main() -> None:
     primary = read_dataset(CHLOROPHYLL_NC)
     supplementary = read_dataset(CHLOROPHYLL_GLOBAL_NC) if CHLOROPHYLL_GLOBAL_NC.exists() else None
+    cloud_masked = read_dataset(CHLOROPHYLL_L3_NC) if CHLOROPHYLL_L3_NC.exists() else None
     water_mask, inland_mask = surface_water_mask()
     np.savez_compressed(WATER_MASK_NPZ, water_mask=water_mask, inland_mask=inland_mask)
 
@@ -169,6 +209,8 @@ def main() -> None:
 
     stats = []
     (DATA_FRAMES / "chl").mkdir(parents=True, exist_ok=True)
+    if cloud_masked is not None:
+        (DATA_FRAMES / "chl_gapfill").mkdir(parents=True, exist_ok=True)
     for index, date in enumerate(primary["dates"]):
         sampled, primary_valid, primary_date = sample_source(primary, date, out_lat, out_lon)
         source = np.where(primary_valid, "copernicus", "none")
@@ -200,6 +242,13 @@ def main() -> None:
         filename = DATA_FRAMES / "chl" / f"chl_{index:03d}.png"
         image.save(filename)
         valid_values = sampled[valid]
+        seen = observed_mask(cloud_masked, date, out_lat, out_lon) if cloud_masked is not None else None
+        valid_copernicus = valid & (source == "copernicus")
+        gap_path = None
+        if seen is not None:
+            gap_file = DATA_FRAMES / "chl_gapfill" / f"gap_{index:03d}.png"
+            gap_fill_overlay(valid_copernicus & ~seen).save(gap_file)
+            gap_path = str(gap_file.relative_to(DATA_FRAMES))
         stats.append(
             {
                 "index": index,
@@ -214,6 +263,9 @@ def main() -> None:
                 "red_sea_pixels": int(np.sum(valid & (out_lat < 30.05) & (out_lon > 33.0))),
                 "copernicus_date": primary_date.isoformat() if primary_date else None,
                 "noaa_date": supplementary_date.isoformat() if supplementary_date else None,
+                "l3_date": date.isoformat() if seen is not None else None,
+                "gap_fill_path": gap_path,
+                **gap_fill_stats(valid_copernicus, seen),
             }
         )
         print(

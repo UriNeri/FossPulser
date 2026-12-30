@@ -42,6 +42,7 @@ def validate_geometry(stats: list[dict], sst_stats: list[dict], labels: dict) ->
     expected = (MAP_WIDTH, MAP_HEIGHT)
     paths = [path for path in (DATA_CURATED / "basemap.png", DATA_CURATED / "lake_outlines.png", DATA_CURATED / "rivers.png") if path.exists()]
     paths += [DATA_FRAMES / stats[0]["path"]] if stats else []
+    paths += [DATA_FRAMES / frame["gap_fill_path"] for frame in stats[:1] if frame.get("gap_fill_path")]
     paths += [DATA_FRAMES / sst_stats[0]["path"]] if sst_stats else []
     for path in paths:
         with Image.open(path) as image:

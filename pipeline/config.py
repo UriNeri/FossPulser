@@ -222,7 +222,8 @@ def __getattr__(name: str):
     paths = {
         "DATA_RAW": ("raw",), "DATA_CURATED": ("curated",), "DATA_FRAMES": ("frames",),
         "BATHYMETRY_TIF": ("raw", "bathymetry.tif"), "CHLOROPHYLL_NC": ("raw", "chlorophyll.nc"),
-        "CHLOROPHYLL_GLOBAL_NC": ("raw", "chlorophyll_global_noaa.nc"), "SST_NC": ("raw", "sst.nc"),
+        "CHLOROPHYLL_GLOBAL_NC": ("raw", "chlorophyll_global_noaa.nc"),
+        "CHLOROPHYLL_L3_NC": ("raw", "chlorophyll_l3.nc"), "SST_NC": ("raw", "sst.nc"),
         "PRECIP_JSON": ("curated", "precipitation.json"), "RIVERS_GEOJSON": ("curated", "rivers.geojson"),
         "BOUNDARIES_GEOJSON": ("curated", "boundaries.geojson"), "PLACES_GEOJSON": ("curated", "places.geojson"),
         "LAKES_GEOJSON": ("curated", "lakes.geojson"), "FACILITIES_GEOJSON": ("curated", "facilities.geojson"),

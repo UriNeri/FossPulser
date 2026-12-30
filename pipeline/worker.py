@@ -20,11 +20,12 @@ def run_request(request, *, root: Path | None = None, credentials: dict | None =
     from pipeline.sources.facilities import fetch_facilities
     from pipeline.sources.precipitation import fetch_precipitation
     from pipeline.sources.rivers import fetch_rivers
-    from pipeline.sources.satellite import fetch_chlorophyll, fetch_sst
+    from pipeline.sources.satellite import fetch_chlorophyll, fetch_chlorophyll_l3, fetch_sst
     from pipeline.sources.terrain import fetch_boundaries, fetch_terrain
     fetchers = {
         "bathymetry": fetch_terrain, "boundaries": fetch_boundaries, "rivers": fetch_rivers,
-        "facilities": fetch_facilities, "chlorophyll": fetch_chlorophyll, "sst": fetch_sst,
+        "facilities": fetch_facilities, "chlorophyll": fetch_chlorophyll,
+        "chlorophyll_l3": fetch_chlorophyll_l3, "sst": fetch_sst,
         "precipitation": fetch_precipitation,
     }
     try:

@@ -237,6 +237,16 @@ pixi run python -m pipeline fetch --preset eastern-mediterranean \
   --data-root /absolute/path/to/local/fosspulser-data
 ```
 
+To also mark where the Mediterranean gap-free chlorophyll was interpolated by the provider, add the optional cloud-masked L3 source (Copernicus account required; roughly doubles the chlorophyll download):
+
+```bash
+pixi run python -m pipeline fetch --preset eastern-mediterranean \
+  --sources bathymetry,boundaries,rivers,facilities,chlorophyll,chlorophyll_l3,sst,precipitation \
+  --data-root /absolute/path/to/local/fosspulser-data
+```
+
+Each chlorophyll frame then carries `observed_fraction`, `gap_filled_pixels` and a hatched `gap_fill_path` overlay in the manifest. These are `null` on dates without L3 data, which means unknown, not fully observed.
+
 The worker protocol is newline-delimited JSON. It accepts a request envelope on standard input and emits progress events on standard output. Credentials must be supplied in that input envelope, never as command-line arguments.
 
 ## Credentials
