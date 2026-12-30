@@ -14,6 +14,15 @@ from pipeline.sources.common import download
 HYDROWASTE_URL = "https://ndownloader.figshare.com/files/31910714"
 
 
+def _number(value) -> float | None:
+    """HydroWASTE's CSV holds text; the app reads these fields as numbers. Blank or unreadable -> None."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number else None   # NaN is not valid JSON for the app
+
+
 def fetch_facilities(context: JobContext) -> None:
     archive = context.paths.raw / "HydroWASTE_v10.zip"
     try:
@@ -54,8 +63,8 @@ def fetch_facilities(context: JobContext) -> None:
             "name": row.get("WWTP_NAME", "").strip() or f"Wastewater facility {len(features) + 1}",
             "kind": "wwtp", "outfall": "river" if row.get("RIVER_DIS") else "coastal",
             "note": "HydroWASTE record; outfall details are not independently verified.",
-            "country": row.get("COUNTRY", ""), "design_capacity_m3_day": row.get("DESIGN_CAP") or None,
-            "discharge_m3_day": row.get("WASTE_DIS") or None, "population_served": row.get("POP_SERVED") or None,
+            "country": row.get("COUNTRY", ""), "design_capacity_m3_day": _number(row.get("DESIGN_CAP")),
+            "discharge_m3_day": _number(row.get("WASTE_DIS")), "population_served": _number(row.get("POP_SERVED")),
             "treatment_level": row.get("LEVEL") or None, "source": "HydroWASTE v1.0",
         }, "geometry": {"type": "Point", "coordinates": [lon, lat]}})
     (context.paths.curated / "facilities.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": features}))

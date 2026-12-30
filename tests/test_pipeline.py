@@ -165,3 +165,10 @@ def test_layers_needing_the_basemap_are_skipped_with_a_reason(tmp_path, monkeypa
         assert context.statuses[stage][0] == "unavailable"
         assert "basemap" in context.statuses[stage][1]
     assert not {"build_chlorophyll_layers", "build_sst_layers", "build_turbidity_layers"} & set(ran)
+
+
+def test_hydrowaste_numbers_are_numbers():
+    from pipeline.sources.facilities import _number
+
+    assert _number("172.8") == 172.8 and _number("571") == 571.0
+    assert _number("") is None and _number(None) is None and _number("n/a") is None and _number("nan") is None
