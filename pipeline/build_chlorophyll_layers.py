@@ -104,7 +104,7 @@ def rasterize_inland_water() -> np.ndarray:
     for feature in rivers["features"]:
         geometry = feature["geometry"]
         lines = geometry["coordinates"] if geometry["type"] == "MultiLineString" else [geometry["coordinates"]]
-        discharge = feature["properties"].get("DIS_AV_CMS") or 0.0
+        discharge = feature["properties"].get("dis_av_cms") or 0.0
         width = 3 if discharge >= 100 else 2
         for line in lines:
             points = [proj.lonlat_to_px(lon, lat) for lon, lat in line]
